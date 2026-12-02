@@ -95,6 +95,10 @@ void gfx_setWindowTitle(char *name) {
 static void window_init(const char *render_driver) {
 	if (render_driver)
 		SDL_SetHint(SDL_HINT_RENDER_DRIVER, render_driver);
+#ifdef __EMSCRIPTEN__
+	else
+		SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+#endif
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #if XSYSTEM35_SDL_VERSION == 2
 	SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");
@@ -109,11 +113,11 @@ static void window_init(const char *render_driver) {
 	SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
 
 	const char *title = NULL;  // Don't let SDL change document.title.
+	Uint32 flags = 0;
 #else
 	const char title[] = "XSystem35 Version " VERSION;
-#endif
-
 	Uint32 flags = SDL_WINDOW_RESIZABLE;
+#endif
 #ifdef __ANDROID__
 	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
 	// SDL3 hides the system bars only for a fullscreen window.
