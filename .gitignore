@@ -13,3 +13,6 @@ android/local.properties
 .dir-locals.el
 compile_commands.json
 build
+/build/
+/dist/
+platform/retrom/node_modules/

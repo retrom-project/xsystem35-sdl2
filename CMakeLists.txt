@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.13...4.0)
 
-project(xsystem35 LANGUAGES C)
+project(xsystem35 LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 99)
+set(CMAKE_CXX_STANDARD 17)
 enable_testing()
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 
@@ -30,11 +31,19 @@ function(add_static_library name pkg)
 endfunction()
 
 function(fetch_webp)
-  FetchContent_Declare(
-    libwebp
-    URL https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.5.0.tar.gz
-    URL_HASH SHA1=b21aa842136dc59a72a38776a5aa73f4d0b00ac5
-    )
+  if (DEFINED XSYSTEM35_WEBP_SOURCE_DIR AND EXISTS "${XSYSTEM35_WEBP_SOURCE_DIR}/CMakeLists.txt")
+    FetchContent_Declare(
+      libwebp
+      SOURCE_DIR "${XSYSTEM35_WEBP_SOURCE_DIR}"
+      )
+  else()
+    FetchContent_Declare(
+      libwebp
+      URL https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.5.0.tar.gz
+      URL_HASH SHA1=b21aa842136dc59a72a38776a5aa73f4d0b00ac5
+      )
+  endif()
+  set(WEBP_USE_THREAD OFF CACHE BOOL "Disable libwebp internal threads." FORCE)
   set(WEBP_BUILD_ANIM_UTILS OFF CACHE BOOL "Build animation utilities." FORCE)
   set(WEBP_BUILD_CWEBP OFF CACHE BOOL "Build the cwebp command line tool." FORCE)
   set(WEBP_BUILD_DWEBP OFF CACHE BOOL "Build the dwebp command line tool." FORCE)
@@ -98,6 +107,7 @@ check_symbol_exists(sigaction "signal.h" HAVE_SIGACTION)
 
 if (EMSCRIPTEN)
   option(JSPI "Use JavaScript Promise Integration instead of Asyncify" OFF)
+  add_compile_options(-pthread -sWASM_WORKERS=1)
 
   function(add_emscripten_library name option)
     add_library(${name} INTERFACE)

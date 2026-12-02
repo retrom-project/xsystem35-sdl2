@@ -28,6 +28,7 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <emscripten/html5.h>
+#include "retrom_host.h"
 #endif
 
 #include "portab.h"
@@ -60,11 +61,6 @@ int gfx_Initialize(const char *render_driver) {
 
 	gfx_setViewSize(SYS35_DEFAULT_WIDTH, SYS35_DEFAULT_HEIGHT);
 
-#ifdef __EMSCRIPTEN__
-	// Prevent SDL from calling emscripten_exit_fullscreen on visibilitychange
-	emscripten_set_visibilitychange_callback(NULL, 0, NULL);
-#endif
-
 	return 0;
 }
 
@@ -80,9 +76,16 @@ void gfx_Remove(void) {
 
 /* name is UTF-8 */
 #ifdef __EMSCRIPTEN__
-EM_JS(void, gfx_setWindowTitle, (char *name), {
-	xsystem35.shell.setWindowTitle(UTF8ToString(name));
-});
+void gfx_setWindowTitle(char *name) {
+	char *copy = strdup(name ? name : "");
+	MAIN_THREAD_ASYNC_EM_ASM({
+		const s = UTF8ToString($0);
+		_free($0);
+		if (Module.shell && Module.shell.set_title) {
+			Module.shell.set_title(s);
+		}
+	}, copy);
+}
 #else
 void gfx_setWindowTitle(char *name) {
 	SDL_SetWindowTitle(gfx_window, name);
@@ -270,7 +273,7 @@ void gfx_setViewSize(int w, int h) {
 		gfx_renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
 
 #ifdef __EMSCRIPTEN__
-	EM_ASM( xsystem35.shell.windowSizeChanged(); );
+	retrom_notify_size(w, h);
 #endif
 }
 
@@ -278,6 +281,43 @@ void gfx_setIntegerScaling(bool enable) {
 	gfx_integer_scaling = enable;
 	sdl_SetRenderLogicalPresentation(gfx_renderer, view_w, view_h, enable);
 }
+
+#ifdef __EMSCRIPTEN__
+void retrom_capture_main_surface(uint8_t **out_rgba, int *out_w, int *out_h) {
+	if (!main_surface || view_w <= 0 || view_h <= 0)
+		return;
+	SDL_Rect *r = &nact->ags.view_area;
+	int w = r->w > 0 ? r->w : view_w;
+	int h = r->h > 0 ? r->h : view_h;
+	if (r->x < 0 || r->y < 0 || r->x + w > main_surface->w || r->y + h > main_surface->h) {
+		w = main_surface->w < view_w ? main_surface->w : view_w;
+		h = main_surface->h < view_h ? main_surface->h : view_h;
+	}
+	SDL_Surface *view = gfx_createSurfaceView(
+		main_surface,
+		(r->x >= 0 && r->x + w <= main_surface->w) ? r->x : 0,
+		(r->y >= 0 && r->y + h <= main_surface->h) ? r->y : 0,
+		w, h);
+	if (!view)
+		return;
+	SDL_Surface *rgba = SDL_ConvertSurfaceFormat(view, SDL_PIXELFORMAT_RGBA32, 0);
+	SDL_DestroySurface(view);
+	if (!rgba)
+		return;
+	uint8_t *buf = malloc((size_t)w * (size_t)h * 4);
+	if (buf) {
+		for (int y = 0; y < h; y++) {
+			memcpy(buf + (size_t)y * (size_t)w * 4,
+			       (uint8_t *)rgba->pixels + (size_t)y * (size_t)rgba->pitch,
+			       (size_t)w * 4);
+		}
+		*out_rgba = buf;
+		*out_w = w;
+		*out_h = h;
+	}
+	SDL_DestroySurface(rgba);
+}
+#endif
 
 bool EMSCRIPTEN_KEEPALIVE save_screenshot(const char* path) {
 	SDL_Rect *r = &nact->ags.view_area;

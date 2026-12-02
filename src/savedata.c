@@ -29,6 +29,7 @@
 #include <unistd.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "retrom_wasmfs.h"
 #else
 typedef int emscripten_align1_int;
 #endif
@@ -116,9 +117,9 @@ typedef struct {
 static enum save_format save_format = SAVEFMT_SYS38;
 
 #ifdef __EMSCRIPTEN__
-EM_JS(void, scheduleSync, (), {
-	xsystem35.shell.syncfs();
-});
+static void scheduleSync(void) {
+	retrom_save_flush_all();
+}
 #else
 #define scheduleSync()
 #endif

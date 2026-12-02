@@ -165,9 +165,7 @@ void texthook_message(const char *m) {
 		return;
 
 #ifdef __EMSCRIPTEN__
-	char *utf = toUTF8(m);
-	EM_ASM(xsystem35.texthook.message(UTF8ToString($0)), utf);
-	free(utf);
+	(void)m;
 #else
 	switch (mode) {
 	case TEXTHOOK_NONE:
@@ -183,9 +181,7 @@ void texthook_message(const char *m) {
 }
 
 void texthook_newline(void) {
-#ifdef __EMSCRIPTEN__
-	EM_ASM(xsystem35.texthook.newline());
-#else
+#ifndef __EMSCRIPTEN__
 	switch (mode) {
 	case TEXTHOOK_NONE:
 		break;
@@ -201,9 +197,7 @@ void texthook_newline(void) {
 }
 
 void texthook_nextpage(void) {
-#ifdef __EMSCRIPTEN__
-	EM_ASM(xsystem35.texthook.nextpage());
-#else
+#ifndef __EMSCRIPTEN__
 	switch (mode) {
 	case TEXTHOOK_NONE:
 		break;
@@ -219,9 +213,7 @@ void texthook_nextpage(void) {
 }
 
 void texthook_keywait(void) {
-#ifdef __EMSCRIPTEN__
-	EM_ASM(xsystem35.texthook.keywait());
-#else
+#ifndef __EMSCRIPTEN__
 	switch (mode) {
 	case TEXTHOOK_NONE:
 		break;

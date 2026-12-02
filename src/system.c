@@ -32,6 +32,7 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "retrom_host.h"
 #endif
 
 #ifdef DEBUG
@@ -78,14 +79,23 @@ void sys_error(char *format, ...) {
 	va_start(args, format);
 	vsnprintf(buf, sizeof buf, format, args);
 	va_end(args);
-	sys_show_message_box(MESSAGEBOX_ERROR, "xsystem35", buf);
-
+#ifdef __EMSCRIPTEN__
+	fprintf(stderr, "xsystem35 error: %s\n", buf);
+	retrom_notify_error(buf);
 	sys35_remove();
+	retrom_notify_exit(1);
+#else
+	sys_show_message_box(MESSAGEBOX_ERROR, "xsystem35", buf);
+	sys35_remove();
+#endif
 	exit(1);
 }
 
 void sys_exit(int code) {
 	sys35_remove();
+#ifdef __EMSCRIPTEN__
+	retrom_notify_exit(code);
+#endif
 	exit(code);
 }
 
@@ -97,29 +107,19 @@ void sys_sleep(int msec) {
 	gfx_updateScreen();
 	dbg_onsleep();
 #ifdef __EMSCRIPTEN__
-	emscripten_sleep(msec);
+	retrom_sleep_ms(msec);
 #else
 	SDL_Delay(msec);
 #endif
 	scheduler_on_event(SCHEDULER_EVENT_SLEEP);
 }
 
-#ifdef __EMSCRIPTEN__
-EM_JS(void, wait_vsync, (void), {
-	// We need a `return` here for JSPI support (ASYNCIFY=2).
-	return Asyncify.handleSleep(function(wakeUp) {
-		window.requestAnimationFrame(function() {
-			wakeUp();
-		});
-	});
-});
-#endif
-
 void sys_wait_vsync(void) {
 	gfx_updateScreen();
 	dbg_onsleep();
 #ifdef __EMSCRIPTEN__
-	wait_vsync();
+	retrom_on_tick();
+	retrom_sleep_ms(16);
 #else
 	SDL_Delay(16);
 #endif
@@ -127,6 +127,12 @@ void sys_wait_vsync(void) {
 }
 
 void sys_show_message_box(enum messagebox_type type, const char* title_utf8, const char* message_utf8) {
+#ifdef __EMSCRIPTEN__
+	enum retrom_dialog_kind kind = RETROM_DIALOG_INFO;
+	if (type == MESSAGEBOX_ERROR)
+		kind = RETROM_DIALOG_ERROR;
+	retrom_show_dialog(kind, title_utf8 ? title_utf8 : "xsystem35", message_utf8 ? message_utf8 : "");
+#else
 	uint32_t flags = 0;
 	switch (type) {
 	case MESSAGEBOX_ERROR: flags = SDL_MESSAGEBOX_ERROR; break;
@@ -134,4 +140,5 @@ void sys_show_message_box(enum messagebox_type type, const char* title_utf8, con
 	case MESSAGEBOX_INFO: flags = SDL_MESSAGEBOX_INFORMATION; break;
 	}
 	SDL_ShowSimpleMessageBox(flags, title_utf8, message_utf8, gfx_getWindow());
+#endif
 }

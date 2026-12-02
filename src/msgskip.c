@@ -89,6 +89,13 @@ void msgskip_init(const char *msgskip_file) {
 	}
 
 	size_t length = ((size + 7) >> 3) + 4;
+#ifdef __EMSCRIPTEN__
+	(void)msgskip_file;
+	msgskip.data = calloc(1, length);
+	if (!msgskip.data)
+		return;
+	msgskip.data->size = size;
+#else
 	mmap_t *m = map_file_readwrite(msgskip_file, length);
 	if (!m)
 		return;
@@ -100,9 +107,6 @@ void msgskip_init(const char *msgskip_file) {
 		msgskip.data->size = size;
 		memset(msgskip.data->seen, 0, length - 4);
 	}
-
-#ifdef __EMSCRIPTEN__
-	EM_ASM({ setInterval(() => _msgskip_syncFile(), 5000); });
 #endif
 }
 
@@ -176,10 +180,6 @@ void msgskip_setFlags(unsigned flags, unsigned mask) {
 
 EMSCRIPTEN_KEEPALIVE
 void msgskip_syncFile() {
-	if (!msgskip.dirty)
-		return;
-	msync(msgskip.map->addr, msgskip.map->length, MS_ASYNC);
-	EM_ASM( xsystem35.shell.syncfs(); );
 	msgskip.dirty = false;
 }
 

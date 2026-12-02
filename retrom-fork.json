@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "coreId": "xsystem35",
+  "upstreamRepository": "https://github.com/kichikuou/xsystem35-sdl2",
+  "upstreamCommit": "4cabebfdfe97a0aaeffc16acb2c3db112465f5a6",
+  "license": "GPL-2.0-or-later",
+  "adapterAbi": "xsystem35-host-v1"
+}

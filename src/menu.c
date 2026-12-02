@@ -21,36 +21,13 @@
 
 #include "config.h"
 
-#ifdef __EMSCRIPTEN__
-
-#include <stdio.h>
-#include <emscripten.h>
-
-#include "portab.h"
-#include "menu.h"
-
-void menu_open(void) {
-	return;
-}
-
-void menu_quitmenu_open(void) {
-	return;
-}
-
-void menu_init(void) {
-	return;
-}
-
-EM_JS(void, menu_setSkipState, (bool enabled, bool activated), {
-	xsystem35.shell.setSkipButtonState(enabled, activated);
-});
-
-#else  // !__EMSCRIPTEN__
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "sdl_compat.h"
+#ifdef __EMSCRIPTEN__
+#include "retrom_host.h"
+#endif
 
 #include "portab.h"
 #include "event.h"
@@ -194,6 +171,13 @@ void menu_open(void) {
 #endif  // !_WIN32
 
 static bool confirm_lose_progress(const char *title, const char *confirm_label) {
+#ifdef __EMSCRIPTEN__
+	(void)confirm_label;
+	return retrom_show_dialog(
+		RETROM_DIALOG_OK_CANCEL,
+		title ? title : "xsystem35",
+		_("Any unsaved progress will be lost.")) != 0;
+#else
 	const SDL_MessageBoxButtonData buttons[] = {
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, confirm_label },
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, _("Cancel") },
@@ -212,6 +196,7 @@ static bool confirm_lose_progress(const char *title, const char *confirm_label) 
 		return false;
 	}
 	return buttonid == 1;
+#endif
 }
 
 void menu_quitmenu_open(void) {
@@ -234,5 +219,3 @@ void menu_setSkipState(bool enabled, bool activated) {
 	skip_activated = activated;
 }
 #endif
-
-#endif  // !__EMSCRIPTEN__

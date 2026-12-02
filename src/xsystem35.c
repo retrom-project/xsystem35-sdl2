@@ -41,6 +41,8 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "retrom_host.h"
+#include "retrom_wasmfs.h"
 #endif
 
 #include "nact.h"
@@ -469,12 +471,19 @@ int main(int argc, char **argv) {
 		chdir(argv[2]);
 #endif
 	
+#ifdef __EMSCRIPTEN__
+	retrom_wasmfs_init();
+	chdir("/game");
+#endif
+	
 	load_profile();
 	check_profile();
 	sys35_ParseOption(&argc, argv);
 	
 	if (!initGameResource(&nact->files, gameResourceFile, savedir)) {
-#ifdef _WIN32
+#ifdef __EMSCRIPTEN__
+		sys_error("Cannot find scenario file (*SA.ALD)");
+#elif defined(_WIN32)
 		sys_show_message_box(MESSAGEBOX_ERROR, "xsystem35", "Cannot find scenario file (*SA.ALD)");
 		exit(1);
 #else
@@ -519,7 +528,10 @@ int main(int argc, char **argv) {
 
 	for (;;) {
 		nact_main();
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+		if (!nact->restart || retrom_is_shutting_down())
+			break;
+#else
 		if (!nact->restart)
 			break;
 #endif
@@ -527,6 +539,9 @@ int main(int argc, char **argv) {
 	}
 
 	sys35_remove();
+#ifdef __EMSCRIPTEN__
+	retrom_notify_exit(0);
+#endif
 	
 	return 0;
 }

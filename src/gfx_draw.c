@@ -30,6 +30,7 @@
 #include "sdl_compat.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "retrom_host.h"
 #endif
 
 #include "portab.h"
@@ -76,6 +77,9 @@ void gfx_updateScreen(void) {
 	modal_render_overlay();
 	SDL_RenderPresent(gfx_renderer);
 	gfx_dirty = false;
+#ifdef __EMSCRIPTEN__
+	retrom_on_frame_presented();
+#endif
 }
 
 void gfx_setRedrawHandler(gfx_RedrawFunc fn, void *arg) {

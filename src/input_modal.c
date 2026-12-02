@@ -101,43 +101,7 @@ bool input_modal_number(INPUTNUM_PARAM *p) {
 	return true;
 }
 
-#elif defined(__EMSCRIPTEN__)
-
-#include <emscripten.h>
-
-bool input_modal_string(INPUTSTRING_PARAM *p) {
-	static char buf[256];
-	int ok = EM_ASM_({
-			var r = xsystem35.shell.inputString(UTF8ToString($0), UTF8ToString($1), $2);
-			if (r) {
-				stringToUTF8(r, $3, $4);
-				return 1;
-			}
-			return 0;
-		}, p->title, p->oldstring, p->max, buf, sizeof buf);
-	if (ok)
-		p->newstring = buf;
-	else
-		p->newstring = p->oldstring;
-	return ok;
-}
-
-bool input_modal_string_inline(INPUTSTRING_PARAM *p) {
-	p->newstring = p->oldstring;
-	return true;
-}
-
-bool input_modal_number(INPUTNUM_PARAM *p) {
-	int v = EM_ASM_({
-			return xsystem35.shell.inputNumber(UTF8ToString($0), $1, $2, $3);
-		}, p->title, p->min, p->max, p->def);
-	if (v < 0)
-		return false;  // cancelled
-	p->value = v;
-	return true;
-}
-
-#else  // not Android or Emscripten
+#else  // not Android (includes Retrom Emscripten in-canvas MicroUI)
 
 #include "sdl_compat.h"
 
