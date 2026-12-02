@@ -57,6 +57,7 @@ MG コマンド: 表示時の ZH に依存
 
 /* 半角モード */
 static int msg_msgHankakuMode = 0; /* 0:全角 1:半角, 2: 無変換 */
+static CharacterEncoding default_encoding = SHIFT_JIS;
 
 /* ゲームシステム情報 */
 static NACTINFO nactprv;
@@ -70,6 +71,11 @@ void sys_setHankakuMode(int mode) {
 void sys_setCharacterEncoding(CharacterEncoding encoding) {
 	nact->encoding = encoding;
 	v_set_encoding(encoding);
+}
+
+void sys_setDefaultCharacterEncoding(CharacterEncoding encoding) {
+	default_encoding = encoding;
+	sys_setCharacterEncoding(encoding);
 }
 
 /* 選択肢・通常メッセージ振り分け */
@@ -146,8 +152,8 @@ void nact_init() {
 	nact->callback = nact_callback;
 	nact->is_va_animation = false;
 	nact->is_cursor_animation = false;
-	nact->encoding = SHIFT_JIS;
-	v_set_encoding(SHIFT_JIS);
+	nact->encoding = default_encoding;
+	v_set_encoding(default_encoding);
 
 	free(nact->game_title_utf8);
 	nact->game_title_utf8 = NULL;

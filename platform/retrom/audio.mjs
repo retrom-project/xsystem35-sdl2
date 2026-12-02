@@ -21,6 +21,7 @@ export function openAudio(doc, canvas) {
     setValance: () => {},
   };
   const noopCd = {
+    playCached: () => false,
     playBytes: async () => {},
     stop: () => {},
     fade: () => {},
@@ -287,6 +288,8 @@ export function openAudio(doc, canvas) {
   let cdGeneration = 0;
   let cdValance = 1.0;
   let cdFadeGain = 1.0;
+  const cdCache = new Map();
+  const MAX_CD_CACHE = 4;
   const cdGain = context.createGain();
   cdGain.gain.value = 1.0;
   cdGain.connect(masterGain);
@@ -304,30 +307,53 @@ export function openAudio(doc, canvas) {
     }
   };
 
+  const startDecodedCd = (track, decoded, loop) => {
+    const src = context.createBufferSource();
+    src.buffer = decoded;
+    src.loop = Boolean(loop);
+    src.connect(cdGain);
+    src.onended = () => {
+      if (cdNode === src) {
+        cdNode = null;
+        cdTrack = 0;
+      }
+    };
+    cdNode = src;
+    cdStartTime = context.currentTime;
+    src.start();
+  };
+
   const cdPlayer = {
+    playCached(track, loop) {
+      const key = track & 0xff;
+      const decoded = cdCache.get(key);
+      if (closed || !decoded) return false;
+      cdCache.delete(key);
+      cdCache.set(key, decoded);
+      stopCdNow();
+      cdTrack = key;
+      tryResume();
+      startDecodedCd(key, decoded, loop);
+      return true;
+    },
     async playBytes(track, bytes, loop) {
       stopCdNow();
       if (closed || !bytes || bytes.byteLength === 0) return;
       const gen = ++cdGeneration;
-      cdTrack = track & 0xff;
+      const key = track & 0xff;
+      cdTrack = key;
       try {
         tryResume();
         const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
         const decoded = await context.decodeAudioData(copy);
         if (closed || gen !== cdGeneration) return;
-        const src = context.createBufferSource();
-        src.buffer = decoded;
-        src.loop = Boolean(loop);
-        src.connect(cdGain);
-        src.onended = () => {
-          if (cdNode === src) {
-            cdNode = null;
-            cdTrack = 0;
-          }
-        };
-        cdNode = src;
-        cdStartTime = context.currentTime;
-        src.start();
+        cdCache.delete(key);
+        if (cdCache.size >= MAX_CD_CACHE) {
+          const oldest = cdCache.keys().next().value;
+          cdCache.delete(oldest);
+        }
+        cdCache.set(key, decoded);
+        startDecodedCd(key, decoded, loop);
       } catch {
         if (gen === cdGeneration) cdTrack = 0;
       }
@@ -397,6 +423,7 @@ export function openAudio(doc, canvas) {
       stopCdNow();
       wavCache.clear();
       bgmCache.clear();
+      cdCache.clear();
       doc?.removeEventListener("visibilitychange", onVisibility);
       for (const el of gestureTargets) {
         for (const type of gestureEvents) {

@@ -116,7 +116,7 @@ mmap_t *map_file(const char *path) {
 		return NULL;
 	}
 
-#ifdef HAVE_MMAP
+#if defined(HAVE_MMAP) && !defined(__EMSCRIPTEN__)
 	void *addr = mmap(0, sbuf.st_size, PROT_READ, MAP_SHARED, fd, 0);
 	if (addr == MAP_FAILED) {
 		WARNING("mmap: %s", strerror(errno));
@@ -130,16 +130,18 @@ mmap_t *map_file(const char *path) {
 		return NULL;
 	}
 	size_t bytes = 0;
-	while (bytes < sbuf.st_size) {
-		ssize_t ret = read(fd, addr + bytes, sbuf.st_size - bytes);
+	while (bytes < (size_t)sbuf.st_size) {
+		ssize_t ret = read(fd, (uint8_t *)addr + bytes, (size_t)sbuf.st_size - bytes);
 		if (ret <= 0) {
 			WARNING("read: %s", strerror(errno));
 			close(fd);
 			free(addr);
 			return NULL;
 		}
-		bytes += ret;
+		bytes += (size_t)ret;
 	}
+	close(fd);
+	fd = -1;
 #endif
 
 	mmap_t *m = malloc(sizeof(mmap_t));
@@ -150,7 +152,7 @@ mmap_t *map_file(const char *path) {
 }
 
 mmap_t *map_file_readwrite(const char *path, size_t size) {
-#ifndef HAVE_MMAP
+#if !defined(HAVE_MMAP) || defined(__EMSCRIPTEN__)
 	return NULL;
 #else
 	int fd = open(path, O_RDWR | O_CREAT, 0644);
@@ -181,7 +183,7 @@ mmap_t *map_file_readwrite(const char *path, size_t size) {
 }
 
 int unmap_file(mmap_t *m) {
-#ifdef HAVE_MMAP
+#if defined(HAVE_MMAP) && !defined(__EMSCRIPTEN__)
 	int rv = munmap(m->addr, m->length);
 	close(m->fd);
 	free(m);

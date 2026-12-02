@@ -34,6 +34,7 @@ export async function create(options) {
     emscriptenJsURL,
     fontURL,
     soundfontURL,
+    textEncoding = "auto",
     onExit,
     onFailure,
   } = options;
@@ -241,6 +242,9 @@ export async function create(options) {
       "-ttfont_gothic", "/fonts/font.ttf",
       "-ttfont_mincho", "/fonts/font.ttf",
     ];
+    if (textEncoding === "sjis" || textEncoding === "gbk" || textEncoding === "auto") {
+      args.push("-encoding", textEncoding);
+    }
     const playlist = files.find(f => /(?:^|\/)playlist\.txt$/iu.test(f.path));
     if (playlist) {
       args.push("-playlist", `/game/${playlist.path}`);

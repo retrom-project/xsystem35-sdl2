@@ -25,48 +25,96 @@
 #include <emscripten.h>
 #include "portab.h"
 #include "cdrom.h"
+#include "music_private.h"
 #include "scheduler.h"
 #include "system.h"
 
-#define MAX_PLAYLIST_TRACKS 100
+#define MAX_PLAYLIST_TRACKS 256
+#define MAX_AUDIO_TRACK_BYTES (96L * 1024L * 1024L)
 static char *g_tracks[MAX_PLAYLIST_TRACKS];
-static int g_num_tracks = 0;
+static bool g_enabled = false;
 
 static void clear_playlist(void) {
-	for (int i = 0; i < g_num_tracks; i++) {
+	for (int i = 0; i < MAX_PLAYLIST_TRACKS; i++) {
 		free(g_tracks[i]);
 		g_tracks[i] = NULL;
 	}
-	g_num_tracks = 0;
+	prv.cd_maxtrk = 0;
+	g_enabled = false;
 }
 
 static bool cdrom_init(char *playlist) {
 	clear_playlist();
-	const char *path = (playlist && *playlist) ? playlist : "playlist.txt";
+	const char *path = (playlist && *playlist) ? playlist : DEFAULT_PLAYLIST_PATH;
 	FILE *fp = fopen(path, "r");
+	if (fp) {
+		// playlist.txt: line 1 is the data track; audio tracks start at track 2.
+		char skip[512];
+		if (!fgets(skip, sizeof(skip), fp)) {
+			fclose(fp);
+			return false;
+		}
+	} else {
+		// _inmm.ini lists audio tracks starting immediately at track 2.
+		fp = fopen("_inmm.ini", "r");
+	}
 	if (!fp)
-		return true;
+		return false;
+
 	char line[512];
-	while (g_num_tracks < MAX_PLAYLIST_TRACKS && fgets(line, sizeof(line), fp)) {
-		for (char *p = line; *p; p++) {
+	for (int track = 2; track < MAX_PLAYLIST_TRACKS; track++) {
+		if (!fgets(line, sizeof(line), fp))
+			break;
+		char *start = line;
+		if (track == 2 && (unsigned char)start[0] == 0xef &&
+		    (unsigned char)start[1] == 0xbb && (unsigned char)start[2] == 0xbf) {
+			start += 3;
+		}
+		for (char *p = start; *p; p++) {
 			if (*p == '\\') *p = '/';
 			else if (*p == '\r' || *p == '\n') { *p = '\0'; break; }
 		}
-		g_tracks[g_num_tracks++] = line[0] ? strdup(line) : NULL;
+		if (start[0]) {
+			g_tracks[track] = strdup(start);
+			prv.cd_maxtrk = track;
+		}
 	}
 	fclose(fp);
-	return true;
+	g_enabled = prv.cd_maxtrk >= 2;
+	return g_enabled;
+}
+
+static void cdrom_reapply_volume(void) {
+	int vol = prv.volval[BGM_VOLVAL_CH];
+	MAIN_THREAD_ASYNC_EM_ASM({
+		if (Module.shell && Module.shell.cdPlayer) {
+			Module.shell.cdPlayer.setValance($0);
+		}
+	}, vol);
 }
 
 static bool cdrom_start(int trk, int loop) {
-	if (trk <= 0 || trk > g_num_tracks || !g_tracks[trk - 1])
+	if (!g_enabled || trk < 2 || trk >= MAX_PLAYLIST_TRACKS || !g_tracks[trk])
 		return false;
-	FILE *fp = fopen(g_tracks[trk - 1], "rb");
+
+	int want_loop = (loop == 0) ? 1 : 0;
+	cdrom_reapply_volume();
+
+	int hit = MAIN_THREAD_EM_ASM_INT({
+		if (Module.shell && Module.shell.cdPlayer && Module.shell.cdPlayer.playCached) {
+			return Module.shell.cdPlayer.playCached($0, $1) ? 1 : 0;
+		}
+		return 0;
+	}, trk, want_loop);
+	if (hit)
+		return true;
+
+	FILE *fp = fopen(g_tracks[trk], "rb");
 	if (!fp)
 		return false;
 	fseek(fp, 0, SEEK_END);
 	long sz = ftell(fp);
-	if (sz <= 0 || sz > 64 * 1024 * 1024) {
+	if (sz <= 0 || sz > MAX_AUDIO_TRACK_BYTES) {
 		fclose(fp);
 		return false;
 	}
@@ -89,7 +137,7 @@ static bool cdrom_start(int trk, int loop) {
 		if (Module.shell && Module.shell.cdPlayer) {
 			Module.shell.cdPlayer.playBytes($0, bytes, $3);
 		}
-	}, trk, buf, (uint32_t)sz, loop == 0 ? 1 : 0);
+	}, trk, buf, (uint32_t)sz, want_loop);
 	return true;
 }
 
@@ -126,10 +174,7 @@ static bool cdrom_getPlayingInfo(cd_time *info) {
 }
 
 static bool cdrom_is_available(void) {
-	for (int i = 1; i < g_num_tracks; i++) {
-		if (g_tracks[i]) return true;
-	}
-	return false;
+	return g_enabled;
 }
 
 cdromdevice_t cdrom_emscripten = {
@@ -140,4 +185,5 @@ cdromdevice_t cdrom_emscripten = {
 	.stop = cdrom_stop,
 	.getpos = cdrom_getPlayingInfo,
 	.is_available = cdrom_is_available,
+	.reapply_volume = cdrom_reapply_volume,
 };
