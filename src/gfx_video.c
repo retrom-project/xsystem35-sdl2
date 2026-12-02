@@ -65,6 +65,10 @@ int gfx_Initialize(const char *render_driver) {
 }
 
 void gfx_Remove(void) {
+#ifdef __EMSCRIPTEN__
+	if (retrom_is_shutting_down())
+		return;
+#endif
 	if (gfx_palette)
 		SDL_DestroyPalette(gfx_palette);
 	if (main_surface)

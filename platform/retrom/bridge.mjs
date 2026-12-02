@@ -47,6 +47,14 @@ export async function create(options) {
 
   const doc = canvas.ownerDocument || document;
   canvas.id = "canvas";
+  canvas.tabIndex = 0;
+  canvas.style.outline = "none";
+  const focusCanvas = () => {
+    try { canvas.focus({preventScroll: true}); } catch {}
+  };
+  const suppressContextMenu = (e) => e.preventDefault();
+  canvas.addEventListener("mousedown", focusCanvas, {capture: true, passive: true});
+  canvas.addEventListener("contextmenu", suppressContextMenu);
 
   const store = new SaveStore(identity, restore);
   const audio = openAudio(doc, canvas);
@@ -143,6 +151,8 @@ export async function create(options) {
 
   const close = () => (closing ??= (async () => {
     stopped = true;
+    canvas.removeEventListener("mousedown", focusCanvas, {capture: true});
+    canvas.removeEventListener("contextmenu", suppressContextMenu);
     dialogs.dispose();
     if (mod) {
       try {
@@ -299,6 +309,7 @@ export async function create(options) {
         setTimeout(() => reject(new Error("XSYSTEM35_STARTUP_TIMEOUT")), 60_000),
       ),
     ]);
+    focusCanvas();
   } catch (error) {
     await close();
     throw error;
