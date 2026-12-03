@@ -137,12 +137,15 @@ def build_input(name: str) -> bool:
             "platform/retrom/",
             "tools/",
             "licenses/",
+            ".github/rpg-runtime/",
         ))
         or name in {
             "CMakeLists.txt",
             "config.h.in",
             "COPYING",
             "README.md",
+            "RETROM.md",
+            "AGENTS.md",
             "THIRD-PARTY-NOTICES.md",
             "retrom-fork.json",
             "fonts/CMakeLists.txt",
