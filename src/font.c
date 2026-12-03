@@ -425,7 +425,7 @@ CacheStats font_get_cache_stats(void) {
 }
 
 #ifdef __EMSCRIPTEN__
-EM_ASYNC_JS(bool, load_mincho_font, (void), {
-	return await xsystem35.load_mincho_font();
-});
+bool load_mincho_font(void) {
+	return true;
+}
 #endif

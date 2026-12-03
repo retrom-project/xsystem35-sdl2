@@ -41,6 +41,8 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "retrom_host.h"
+#include "retrom_wasmfs.h"
 #endif
 
 #include "nact.h"
@@ -93,6 +95,75 @@ static bool font_noantialias;
 static bool integer_scaling = false;
 /* fullscreen on from command line */
 static bool fs_on;
+static const char *requested_encoding = "auto";
+
+static CharacterEncoding detect_game_encoding(void) {
+	if (requested_encoding) {
+		if (strcasecmp(requested_encoding, "sjis") == 0 ||
+		    strcasecmp(requested_encoding, "shift_jis") == 0 ||
+		    strcasecmp(requested_encoding, "cp932") == 0) {
+			return SHIFT_JIS;
+		}
+		if (strcasecmp(requested_encoding, "gbk") == 0 ||
+		    strcasecmp(requested_encoding, "cp936") == 0 ||
+		    strcasecmp(requested_encoding, "gb2312") == 0) {
+			return GBK;
+		}
+		if (strcasecmp(requested_encoding, "utf8") == 0 ||
+		    strcasecmp(requested_encoding, "utf-8") == 0) {
+			return UTF8;
+		}
+	}
+
+	long sjis_score = 0;
+	long gbk_score = 0;
+	size_t sampled_bytes = 0;
+	const size_t sample_limit = 16384;
+
+	if (nact->ain.msg && nact->ain.msgnum > 0) {
+		int limit = nact->ain.msgnum < 500 ? nact->ain.msgnum : 500;
+		for (int i = 0; i < limit && sampled_bytes < sample_limit; i++) {
+			const char *m = nact->ain.msg[i];
+			if (!m || !*m)
+				continue;
+			size_t mlen = strlen(m);
+			encoding_score_sample((const uint8_t *)m, mlen, &sjis_score, &gbk_score);
+			sampled_bytes += mlen;
+		}
+	}
+
+	if (sampled_bytes < 256) {
+		int max_page = ald_get_maxno(DRIFILE_SCO);
+		int page_limit = max_page < 16 ? max_page : 16;
+		for (int page = 0; page <= page_limit && sampled_bytes < sample_limit; page++) {
+			dridata *df = ald_getdata(DRIFILE_SCO, page);
+			if (!df)
+				continue;
+			const uint8_t *buf = df->data;
+			size_t sz = (size_t)df->size;
+			size_t i = 0;
+			while (i < sz && sampled_bytes < sample_limit) {
+				if (buf[i] >= 0x80) {
+					size_t j = i;
+					while (j < sz && buf[j] >= 0x80)
+						j++;
+					if (j - i >= 4) {
+						encoding_score_sample(buf + i, j - i, &sjis_score, &gbk_score);
+						sampled_bytes += (j - i);
+					}
+					i = j;
+				} else {
+					i++;
+				}
+			}
+			ald_freedata(df);
+		}
+	}
+
+	if (gbk_score > sjis_score && gbk_score > 0)
+		return GBK;
+	return SHIFT_JIS;
+}
 
 static void sys35_usage(bool verbose) {
 	if (verbose) {
@@ -168,6 +239,7 @@ static void sys35_init() {
 
 	if (nact->files.ain)
 		s39ain_init(nact->files.ain, &nact->ain);
+	sys_setDefaultCharacterEncoding(detect_game_encoding());
 	msgskip_init(nact->files.msgskip);
 }
 
@@ -294,6 +366,10 @@ static void sys35_ParseOption(int *argc, char **argv) {
 		} else if (0 == strcmp(argv[i], "-saveformat")) {
 			if (argv[i + 1] != NULL) {
 				save_setFormat(argv[i + 1]);
+			}
+		} else if (0 == strcmp(argv[i], "-encoding")) {
+			if (argv[i + 1] != NULL) {
+				requested_encoding = argv[++i];
 			}
 		}
 	}
@@ -469,12 +545,19 @@ int main(int argc, char **argv) {
 		chdir(argv[2]);
 #endif
 	
+#ifdef __EMSCRIPTEN__
+	retrom_wasmfs_init();
+	chdir("/game");
+#endif
+	
 	load_profile();
 	check_profile();
 	sys35_ParseOption(&argc, argv);
 	
 	if (!initGameResource(&nact->files, gameResourceFile, savedir)) {
-#ifdef _WIN32
+#ifdef __EMSCRIPTEN__
+		sys_error("Cannot find scenario file (*SA.ALD)");
+#elif defined(_WIN32)
 		sys_show_message_box(MESSAGEBOX_ERROR, "xsystem35", "Cannot find scenario file (*SA.ALD)");
 		exit(1);
 #else
@@ -519,7 +602,10 @@ int main(int argc, char **argv) {
 
 	for (;;) {
 		nact_main();
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+		if (!nact->restart || retrom_is_shutting_down())
+			break;
+#else
 		if (!nact->restart)
 			break;
 #endif
@@ -527,6 +613,9 @@ int main(int argc, char **argv) {
 	}
 
 	sys35_remove();
+#ifdef __EMSCRIPTEN__
+	retrom_notify_exit(0);
+#endif
 	
 	return 0;
 }

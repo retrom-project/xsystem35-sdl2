@@ -155,38 +155,37 @@ if (TARGET sdl_mixer)
 endif()
 
 if (EMSCRIPTEN)
-  target_link_libraries(xsystem35 PRIVATE idbfs.js)
-
-  # Without optimizations, Asyncify generates very large code.
-  list(APPEND CMAKE_EXE_LINKER_FLAGS_DEBUG "-O1")
-
-  if (JSPI)
-    target_link_options(xsystem35 PRIVATE
-      -sJSPI
-      -sJSPI_IMPORTS=wait_vsync
-      )
-  else()
-    target_link_options(xsystem35 PRIVATE
-      -sASYNCIFY=1
-      -sASYNCIFY_IGNORE_INDIRECT=1
-      -sASYNCIFY_REMOVE=SDL_Delay
-      -sASYNCIFY_IMPORTS=wait_vsync
-      # Functions that call an asynchronous function via a function pointer must
-      # be added to ASYNCIFY_ADD, even if it had a direct call to another
-      # asynchronous function, so that the indirect call itself is instrumented.
-      -sASYNCIFY_ADD=commands2F60,nact_main,send_agsevent,cb_waitkey_sprite,modal_run
-      )
+  target_sources(xsystem35 PRIVATE
+    retrom_host.c
+    retrom_wasmfs.cpp
+    )
+  set(EMSDK_WASMFS_INCLUDE "${EMSCRIPTEN_ROOT_PATH}/system/lib/wasmfs")
+  if (NOT EXISTS "${EMSDK_WASMFS_INCLUDE}/wasmfs.h" AND DEFINED ENV{EMSDK})
+    set(EMSDK_WASMFS_INCLUDE "$ENV{EMSDK}/upstream/emscripten/system/lib/wasmfs")
   endif()
+  target_include_directories(xsystem35 PRIVATE "${EMSDK_WASMFS_INCLUDE}")
 
   target_link_options(xsystem35 PRIVATE
-    -sENVIRONMENT=web
+    -pthread
+    -sENVIRONMENT=web,worker
     -sMODULARIZE=1
     -sEXPORT_ES6=1
+    -sMIN_SAFARI_VERSION=170000
+    -sMIN_CHROME_VERSION=117
+    -sMIN_FIREFOX_VERSION=118
     -sALLOW_MEMORY_GROWTH=1
-    -sNO_EXIT_RUNTIME=1
-    -sEXPORTED_FUNCTIONS=_main,_malloc
-    -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,HEAPU8,HEAP16,getValue,addRunDependency,removeRunDependency,stringToUTF8OnStack
-    --emit-tsd=xsystem35.d.ts
+    -sINITIAL_MEMORY=134217728
+    -sMAXIMUM_MEMORY=1073741824
+    -sWASM_WORKERS=1
+    -sAUDIO_WORKLET=1
+    -sPROXY_TO_PTHREAD=1
+    -sOFFSCREEN_FRAMEBUFFER=1
+    -sWASMFS=1
+    -sEXIT_RUNTIME=0
+    -sINCOMING_MODULE_JS_API=ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,mainScriptUrlOrBlob,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,wasmBinary,websocket
+    -sEXPORTED_RUNTIME_METHODS=FS,ENV,HEAPU8,HEAP32,UTF8ToString,stringToNewUTF8,stringToUTF8,PThread
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_sys_restart,_retrom_set_paused,_retrom_request_shutdown,_retrom_remove_event_listeners,_retrom_get_frame_count,_retrom_dialog_resolve,_retrom_pcm_load_resolve,_retrom_host_request_screenshot,_retrom_host_get_screenshot_status,_retrom_host_get_screenshot_ptr,_retrom_host_get_screenshot_width,_retrom_host_get_screenshot_height,_retrom_host_free_screenshot,_retrom_content_init_shared,_retrom_content_data_ptr,_retrom_content_add_file,_retrom_save_seed_file,_retrom_set_font_bytes,_retrom_set_soundfont_bytes
+    --js-library=${CMAKE_SOURCE_DIR}/platform/retrom/retrom_library.js
     )
 
 elseif (ANDROID)

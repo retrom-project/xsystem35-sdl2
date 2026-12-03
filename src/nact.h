@@ -42,6 +42,7 @@
 extern void sys_addMsg(const char *str);
 extern void sys_setHankakuMode(int mode);
 extern void sys_setCharacterEncoding(CharacterEncoding encoding);
+extern void sys_setDefaultCharacterEncoding(CharacterEncoding encoding);
 
 extern void nact_main();
 extern void nact_init();

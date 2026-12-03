@@ -134,25 +134,21 @@ static void SetStringNum16(void) {
 	
 	TRACE("ShString.SetStringNum16: %d,%p:", st, var);
 	
-	
-	while(*str) {
-		if (*str >= '0' && *str <= '9') {
-			*dst = *str;
-			dst++; str++;
-		} else if ((unsigned char)*str == 0x82) {
-			str++;
-			if (*str >= '0' && *str <= '9') { 
-				*dst = *str;
-				dst++; str++;
-			} else {
-				*var = 0;
-				return;
-			}
+	char *utf8 = toUTF8(str);
+	const char *p = utf8 ? utf8 : "";
+	while (*p && (size_t)(dst - _dst) < sizeof(_dst) - 1) {
+		int cp = utf8_next_codepoint(&p);
+		if (cp >= '0' && cp <= '9') {
+			*dst++ = (char)cp;
+		} else if (cp >= 0xff10 && cp <= 0xff19) {
+			*dst++ = (char)('0' + (cp - 0xff10));
 		} else {
+			free(utf8);
 			*var = 0;
 			return;
 		}
 	}
+	free(utf8);
 	*dst = '\0';
 	
 	*var = atoi(_dst);

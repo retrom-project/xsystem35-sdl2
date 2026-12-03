@@ -27,6 +27,7 @@
 #include "sdl_compat.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "retrom_host.h"
 #endif
 
 #include "event.h"
@@ -58,6 +59,38 @@ static SDL_Point mouse_pos;
 static int mouseb;
 static int mouse_wheel_up, mouse_wheel_down;
 bool RawKeyInfo[256];
+
+static bool key_pending_up[256];
+static bool key_observed_down[256];
+static uint32_t key_down_ticks[256];
+static uint32_t key_observed_ticks[256];
+static int mouse_pending_up;
+static int mouse_observed_down;
+static uint32_t mouse_down_ticks[8];
+static uint32_t mouse_observed_ticks[8];
+
+static void expire_pending_releases(void) {
+	uint32_t now = SDL_GetTicks();
+	for (int i = 0; i < 256; i++) {
+		if (!key_pending_up[i]) continue;
+		if ((key_observed_down[i] && now - key_observed_ticks[i] >= 20) ||
+		    now - key_down_ticks[i] >= 250) {
+			RawKeyInfo[i] = false;
+			key_pending_up[i] = false;
+			key_observed_down[i] = false;
+		}
+	}
+	for (int b = 1; b < 8; b++) {
+		int bit = 1 << b;
+		if (!(mouse_pending_up & bit)) continue;
+		if (((mouse_observed_down & bit) && now - mouse_observed_ticks[b] >= 20) ||
+		    now - mouse_down_ticks[b] >= 250) {
+			mouseb &= ~bit;
+			mouse_pending_up &= ~bit;
+			mouse_observed_down &= ~bit;
+		}
+	}
+}
 
 /* SDL Joystick */
 static int joyinfo=0;
@@ -287,14 +320,7 @@ void send_agsevent(enum agsevent_type type, int code) {
 		.mousex = mouse_pos.x,
 		.mousey = mouse_pos.y
 	};
-	nact->ags.eventcb(&agse);  // Async in emscripten
-
-#ifdef __EMSCRIPTEN__
-	// HACK: this ensures that callers of this function are instrumented.
-	// This is necessary because ASYNCIFY_PROPAGATE_ADD does not work:
-	// https://github.com/emscripten-core/emscripten/issues/23015
-	emscripten_sleep(0);
-#endif
+	nact->ags.eventcb(&agse);
 }
 
 void event_set_mouse_internal_location(int x, int y) {
@@ -362,6 +388,12 @@ void event_handle_event(SDL_Event *e) {
 
 	switch (e->type) {
 	case SDL_EVENT_QUIT:
+#ifdef __EMSCRIPTEN__
+		if (retrom_is_shutting_down()) {
+			nact_quit(false);
+			break;
+		}
+#endif
 		menu_quitmenu_open();
 		break;
 
@@ -435,20 +467,55 @@ void event_handle_event(SDL_Event *e) {
 			break;
 		}
 
-	case SDL_EVENT_MOUSE_BUTTON_DOWN:
-		mouseb |= (1 << e->button.button);
-		RawKeyInfo[mouse_to_rawkey(e->button.button)] = true;
-		send_agsevent(AGSEVENT_BUTTON_PRESS, mouse_to_agsevent(e->button.button));
+	case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+		int btn = e->button.button;
+		int rk = mouse_to_rawkey(btn);
+		uint32_t now = SDL_GetTicks();
+		if (btn > 0 && btn < 8) {
+			int bit = 1 << btn;
+			mouseb |= bit;
+			mouse_pending_up &= ~bit;
+			mouse_observed_down &= ~bit;
+			mouse_down_ticks[btn] = now;
+		}
+		if (rk > 0 && rk < 256) {
+			RawKeyInfo[rk] = true;
+			key_pending_up[rk] = false;
+			key_observed_down[rk] = false;
+			key_down_ticks[rk] = now;
+		}
+		send_agsevent(AGSEVENT_BUTTON_PRESS, mouse_to_agsevent(btn));
 		break;
+	}
 
-	case SDL_EVENT_MOUSE_BUTTON_UP:
-		mouseb &= (0xffffffff ^ (1 << e->button.button));
-		RawKeyInfo[mouse_to_rawkey(e->button.button)] = false;
-		send_agsevent(AGSEVENT_BUTTON_RELEASE, mouse_to_agsevent(e->button.button));
-		if (e->button.button == 2) {
+	case SDL_EVENT_MOUSE_BUTTON_UP: {
+		int btn = e->button.button;
+		int rk = mouse_to_rawkey(btn);
+		if (btn > 0 && btn < 8) {
+			int bit = 1 << btn;
+			if (mouse_observed_down & bit) {
+				mouseb &= ~bit;
+				mouse_pending_up &= ~bit;
+				mouse_observed_down &= ~bit;
+			} else if (mouseb & bit) {
+				mouse_pending_up |= bit;
+			}
+		}
+		if (rk > 0 && rk < 256) {
+			if (key_observed_down[rk]) {
+				RawKeyInfo[rk] = false;
+				key_pending_up[rk] = false;
+				key_observed_down[rk] = false;
+			} else if (RawKeyInfo[rk]) {
+				key_pending_up[rk] = true;
+			}
+		}
+		send_agsevent(AGSEVENT_BUTTON_RELEASE, mouse_to_agsevent(btn));
+		if (btn == 2) {
 			menu_open();
 		}
 		break;
+	}
 
 	case SDL_EVENT_FINGER_DOWN:
 		if (sdl_CountTouchFingers(&e->tfinger) >= 3) {
@@ -579,6 +646,7 @@ void event_handle_event(SDL_Event *e) {
 static void get_event(void) {
 	enum scheduler_event scheduler_event = SCHEDULER_EVENT_INPUT_CHECK_MISS;
 
+	expire_pending_releases();
 	fire_deferred_touch_event();
 
 	SDL_Event e;
@@ -594,7 +662,20 @@ static void get_event(void) {
 /* キー情報の取得 */
 static void keyEventProsess(SDL_KeyboardEvent *e, bool pressed) {
 	int code = keytable[sdl_KeyboardEventScancode(e)];
-	RawKeyInfo[code] = pressed;
+	if (code > 0 && code < 256) {
+		if (pressed) {
+			RawKeyInfo[code] = true;
+			key_pending_up[code] = false;
+			key_observed_down[code] = false;
+			key_down_ticks[code] = SDL_GetTicks();
+		} else if (key_observed_down[code]) {
+			RawKeyInfo[code] = false;
+			key_pending_up[code] = false;
+			key_observed_down[code] = false;
+		} else if (RawKeyInfo[code]) {
+			key_pending_up[code] = true;
+		}
+	}
 	send_agsevent(pressed ? AGSEVENT_KEY_PRESS : AGSEVENT_KEY_RELEASE, code);
 }
 
@@ -602,6 +683,14 @@ int event_get_key(void) {
 	int rt;
 	
 	get_event();
+
+	uint32_t now = SDL_GetTicks();
+	for (int i = 1; i < 256; i++) {
+		if (RawKeyInfo[i] && !key_observed_down[i]) {
+			key_observed_down[i] = true;
+			key_observed_ticks[i] = now;
+		}
+	}
 	
 	rt = ((RawKeyInfo[KEY_UP]     || RawKeyInfo[KEY_PAD_8])       |
 	      ((RawKeyInfo[KEY_DOWN]  || RawKeyInfo[KEY_PAD_2]) << 1) |
@@ -617,12 +706,25 @@ int event_get_key(void) {
 
 void event_reset_input_state(void) {
 	memset(RawKeyInfo, 0, sizeof(RawKeyInfo));
+	memset(key_pending_up, 0, sizeof(key_pending_up));
+	memset(key_observed_down, 0, sizeof(key_observed_down));
 	mouseb = 0;
+	mouse_pending_up = 0;
+	mouse_observed_down = 0;
 	joyinfo = 0;
 }
 
 int event_get_mouse(SDL_Point *p) {
 	get_event();
+
+	uint32_t now = SDL_GetTicks();
+	for (int b = 1; b < 8; b++) {
+		int bit = 1 << b;
+		if ((mouseb & bit) && !(mouse_observed_down & bit)) {
+			mouse_observed_down |= bit;
+			mouse_observed_ticks[b] = now;
+		}
+	}
 	
 	if (p) {
 		*p = mouse_pos;
@@ -636,10 +738,6 @@ int event_get_mouse(SDL_Point *p) {
 void event_get_wheel(vmvar_t *forward, vmvar_t *back) {
 	*forward = mouse_wheel_up;
 	*back = mouse_wheel_down;
-
-#ifdef __EMSCRIPTEN__
-	EM_ASM( xsystem35.texthook.disableWheelEvent(100) );
-#endif
 }
 
 void event_clear_wheel(void) {

@@ -160,10 +160,20 @@ static void message(int c0) {
 	char *p = buf;
 
 	while (c0 == 0x20 || c0 >= 0x80) {
+		if (p - buf >= (int)sizeof(buf) - 4) {
+			*p = '\0';
+			sys_addMsg(buf);
+			p = buf;
+		}
 		if (nact->encoding == UTF8) {
 			*p++ = (char)c0;
 		} else if (c0 == 0x20) {
 			*p++ = (char)c0;
+		} else if (nact->encoding == GBK) {
+			*p++ = (char)c0;
+			if (c0 >= 0x81 && c0 <= 0xfe) {
+				*p++ = (char)sl_getc();
+			}
 		} else if (c0 >= 0xe0) {
 			*p++ = (char)c0; *p++ = (char)sl_getc();
 		} else if (c0 >= 0xa0) {
