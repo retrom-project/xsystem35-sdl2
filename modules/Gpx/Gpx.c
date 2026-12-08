@@ -69,7 +69,7 @@ static int find_null_surface() {
 }
 
 static void sf_free_one(int no) {
-	if (no == 0 || !suf[no]) return;
+	if (no <= 0 || no >= MAX_SURFACE || !suf[no]) return;
 	sf_free(suf[no]);
 	suf[no] = NULL;
 	pre_freesurfno = no;
@@ -84,6 +84,9 @@ static void sf_free_all() {
 }
 
 static surface_t *sf_get(int no) {
+	if (no < 0 || no >= MAX_SURFACE) {
+		return NULL;
+	}
 	if (no == 0) {
 		return nact->ags.dib;
 	}

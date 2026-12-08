@@ -129,6 +129,15 @@ static inline bool SDL_SetSurfaceColorKey(SDL_Surface *surface, bool enabled, Ui
 	return SDL_SetColorKey(surface, enabled, key) == 0;
 }
 
+static inline bool SDL_SetSurfaceClipRect(SDL_Surface *surface, const SDL_Rect *rect) {
+	return SDL_SetClipRect(surface, rect);
+}
+
+static inline bool SDL_GetSurfaceClipRect(SDL_Surface *surface, SDL_Rect *rect) {
+	SDL_GetClipRect(surface, rect);
+	return true;
+}
+
 static inline bool SDL_FillSurfaceRect(SDL_Surface *dst, const SDL_Rect *rect, Uint32 color) {
 	return SDL_FillRect(dst, rect, color) == 0;
 }

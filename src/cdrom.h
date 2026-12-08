@@ -41,6 +41,10 @@ typedef struct {
 	bool (*is_available)(void);
 	// Reapply the volume valancer to the currently playing track. May be NULL.
 	void (*reapply_volume)(void);
+	// Optional fade controls (SX MIX_CD). May be NULL.
+	bool (*fadestart)(int time, int volume, int stop);
+	bool (*fading)(void);
+	void (*fadestop)(void);
 } cdromdevice_t;
 
 extern cdromdevice_t cdrom_bgm;

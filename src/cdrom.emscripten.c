@@ -177,6 +177,33 @@ static bool cdrom_is_available(void) {
 	return g_enabled;
 }
 
+static bool cdrom_fadestart(int time, int volume, int stop) {
+	MAIN_THREAD_ASYNC_EM_ASM({
+		if (Module.shell && Module.shell.cdPlayer && Module.shell.cdPlayer.fade) {
+			Module.shell.cdPlayer.fade($0, $1 / 100, $2 !== 0);
+		}
+	}, time, volume, stop);
+	return true;
+}
+
+static bool cdrom_fading(void) {
+	scheduler_on_event(SCHEDULER_EVENT_AUDIO_CHECK);
+	return MAIN_THREAD_EM_ASM_INT({
+		if (Module.shell && Module.shell.cdPlayer && Module.shell.cdPlayer.isFading) {
+			return Module.shell.cdPlayer.isFading() ? 1 : 0;
+		}
+		return 0;
+	}) != 0;
+}
+
+static void cdrom_fadestop(void) {
+	MAIN_THREAD_ASYNC_EM_ASM({
+		if (Module.shell && Module.shell.cdPlayer && Module.shell.cdPlayer.stopFade) {
+			Module.shell.cdPlayer.stopFade();
+		}
+	});
+}
+
 cdromdevice_t cdrom_emscripten = {
 	.init = cdrom_init,
 	.exit = cdrom_exit,
@@ -186,4 +213,7 @@ cdromdevice_t cdrom_emscripten = {
 	.getpos = cdrom_getPlayingInfo,
 	.is_available = cdrom_is_available,
 	.reapply_volume = cdrom_reapply_volume,
+	.fadestart = cdrom_fadestart,
+	.fading = cdrom_fading,
+	.fadestop = cdrom_fadestop,
 };

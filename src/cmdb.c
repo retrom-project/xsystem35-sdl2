@@ -224,7 +224,11 @@ void commandB31() {
 	int no = getCaliValue();
 	vmvar_t *x_var = getCaliVariable();
 	vmvar_t *y_var = getCaliVariable();
-	
+
+	if (no < 0 || no >= SELWINMAX) {
+		WARNING("commandB31(): Window number is out of range %d", no);
+		return;
+	}
 	*x_var = nact->sel.wininfo[no].x;
 	*y_var = nact->sel.wininfo[no].y;
 	
@@ -235,7 +239,11 @@ void commandB32() {
 	int no = getCaliValue();
 	vmvar_t *x_var_size = getCaliVariable();
 	vmvar_t *y_var_size = getCaliVariable();
-	
+
+	if (no < 0 || no >= SELWINMAX) {
+		WARNING("commandB32(): Window number is out of range %d", no);
+		return;
+	}
 	*x_var_size = nact->sel.wininfo[no].width;
 	*y_var_size = nact->sel.wininfo[no].height;
 	
@@ -247,6 +255,10 @@ void commandB33() {
 	vmvar_t *x_var = getCaliVariable();
 	vmvar_t *y_var = getCaliVariable();
 
+	if (no < 0 || no >= MSGWINMAX) {
+		WARNING("commandB33(): Window number is out of range %d", no);
+		return;
+	}
 	*x_var = nact->msg.wininfo[no].x;
 	*y_var = nact->msg.wininfo[no].y;
 	TRACE("B33 %d,%d,%d:", no, *x_var, *y_var);
@@ -257,6 +269,10 @@ void commandB34() {
 	vmvar_t *x_var_size = getCaliVariable();
 	vmvar_t *y_var_size = getCaliVariable();
 
+	if (no < 0 || no >= MSGWINMAX) {
+		WARNING("commandB34(): Window number is out of range %d", no);
+		return;
+	}
 	*x_var_size = nact->msg.wininfo[no].width;
 	*y_var_size = nact->msg.wininfo[no].height;
 	TRACE("B34 %d,%d,%d:", no, *x_var_size, *y_var_size);

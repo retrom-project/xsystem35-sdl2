@@ -133,7 +133,9 @@ static void wavLoadMemory() {
 		WARNING("cannot open WAVE %d", no - 1);
 		return;
 	}
-	if (!SDL_LoadWAV_IO(SDL_IOFromConstMem(dfile->data, dfile->size), true, &memwav.spec, &memwav.buf, &memwav.len)) {
+	bool loaded = SDL_LoadWAV_IO(SDL_IOFromConstMem(dfile->data, dfile->size), true, &memwav.spec, &memwav.buf, &memwav.len);
+	ald_freedata(dfile);
+	if (!loaded) {
 		WARNING("cannot load WAVE %d", no - 1);
 		return;
 	}
@@ -244,6 +246,14 @@ static void wavReversePanMemory() {
 	TRACE("ShSound.wavReversePanMemory:");
 }
 
+static void wav_play_or_resume(int slot, int loop) {
+	if (mus_wav_is_paused(slot)) {
+		mus_wav_unpause(slot);
+	} else {
+		mus_wav_play(slot, loop);
+	}
+}
+
 static void wavPlay() {
 	/*
 	  指定のスロットのPCMを再生
@@ -254,7 +264,7 @@ static void wavPlay() {
 	int slot = getCaliValue();
 	int loop = getCaliValue();
 	
-	mus_wav_play(slot, loop == 0 ? 1 : -1);
+	wav_play_or_resume(slot, loop == 0 ? 1 : 0);
 	
 	TRACE("ShSound.wavPlay %d, %d:", slot, loop);
 }
@@ -265,14 +275,27 @@ static void wavPlayRing() {
 	  
 	  start: 最初のスロット番号
 	  cnt:   繰り返すスロットの個数
-	  *cur:  現在再生しているスロットのインデックス
+	  *cur:  現在再生しているスロット番号
 	*/
 	int start = getCaliValue();
 	int cnt   = getCaliValue();
 	vmvar_t *cur  = getCaliVariable();
-	
-	mus_wav_play(start + (*cur % cnt), 1);
-	*cur = (*cur + 1) % cnt;
+
+	if (start <= 0 || cnt <= 0) {
+		TRACE("ShSound.wavPlayRing %d,%d,%p:", start, cnt, cur);
+		return;
+	}
+
+	int idx = *cur;
+	if (idx < start || idx >= start + cnt) {
+		idx = start;
+	}
+	wav_play_or_resume(idx, 1);
+	idx++;
+	if (idx >= start + cnt) {
+		idx = start;
+	}
+	*cur = (vmvar_t)idx;
 	
 	TRACE("ShSound.wavPlayRing %d,%d,%d:", start, cnt, *cur);
 }
@@ -310,8 +333,10 @@ static void wavPause() {
 	  slot: 一時停止するスロット番号
 	*/
 	int slot = getCaliValue();
+
+	mus_wav_pause(slot);
 	
-	TRACE_UNIMPLEMENTED("ShSound.wavPause %d:", slot);
+	TRACE("ShSound.wavPause %d:", slot);
 }
 
 static void wavIsPlay() {
@@ -319,12 +344,12 @@ static void wavIsPlay() {
 	  指定のスロットが再生中かどうかを調べる
 	  
 	  slot:    調べるスロット番号
-	  *result: 0なら停止中、!0なら再生中
+	  *result: 0なら停止中、1なら再生中
 	*/ 
 	int slot = getCaliValue();
 	vmvar_t *result = getCaliVariable();
 	
-	*result = mus_wav_get_playposition(slot);
+	*result = mus_wav_get_playposition(slot) ? 1 : 0;
 	
 	TRACE("ShSound.wavIsPlay %d,%p:", slot, result);
 }
@@ -343,7 +368,10 @@ static void wavIsPlayRange() {
 	int i, ret = 0;
 	
 	for (i = slot; i < (slot + range); i++) {
-		ret += mus_wav_get_playposition(i);
+		if (mus_wav_get_playposition(i)) {
+			ret = 1;
+			break;
+		}
 	}
 	
 	*result = ret;

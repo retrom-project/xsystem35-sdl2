@@ -87,12 +87,32 @@ static struct _s2 s2[SLOT];
 static vmvar_t *add_p5[SLOT]; /* どこまでアニメーションのコマが進んだか */
 
 static void copy_sprite(int sx, int sy, int width, int height, int dx, int dy, int r, int g, int b) {
+	if (SDL_RectEmpty(&maprect))
+		return;
 	SDL_Surface *sf = nact->ags.dib->sdl_surface;
+	SDL_Rect prev_clip;
+	SDL_GetSurfaceClipRect(sf, &prev_clip);
+	SDL_SetSurfaceClipRect(sf, &maprect);
 	SDL_SetSurfaceColorKey(sf, true, SDL_MapSurfaceRGB(sf, r, g, b));
 	SDL_Rect src_rect = { sx, sy, width, height };
 	SDL_Rect dst_rect = { dx, dy, width, height };
 	SDL_BlitSurface(sf, &src_rect, sf, &dst_rect);
 	SDL_SetSurfaceColorKey(sf, false, 0);
+	SDL_SetSurfaceClipRect(sf, &prev_clip);
+}
+
+static void play_anime_wav(int wavno) {
+	if (wavno > 255) {
+		mus_wav_pause(wavno >> 8);
+	}
+	int play_slot = wavno & 0xff;
+	if (play_slot > 0) {
+		if (mus_wav_is_paused(play_slot)) {
+			mus_wav_unpause(play_slot);
+		} else {
+			mus_wav_play(play_slot, 1);
+		}
+	}
 }
 
 static void Init() {
@@ -111,15 +131,40 @@ static void GetSurfaceData() {
 }
 
 static void ChangeEquColor() {
-	int p1 = getCaliValue();
-	int p2 = getCaliValue();
-	int p3 = getCaliValue();
-	int p4 = getCaliValue();
-	vmvar_t *p5 = getCaliVariable();
-	vmvar_t *p6 = getCaliVariable();
+	/*
+	  指定の領域が src と等しければ dst に塗りつぶす
+	*/
+	int x0 = getCaliValue();
+	int y0 = getCaliValue();
+	int width  = getCaliValue();
+	int height = getCaliValue();
+	vmvar_t *src = getCaliVariable(); /* r, g, b */
+	vmvar_t *dst = getCaliVariable(); /* r, g, b */
 	int p7 = getCaliValue(); /* ISurface */
-	
-	TRACE_UNIMPLEMENTED("ShGraph.ChangeEquColor %d,%d,%d,%d,%p,%p,%d:", p1, p2, p3, p4, p5, p6, p7);
+	surface_t *dib;
+	int x, y;
+	uint8_t *dp;
+
+	TRACE("ShGraph.ChangeEquColor %d,%d,%d,%d,%p,%p,%d:", x0, y0, width, height, src, dst, p7);
+
+	ags_check_param(&x0, &y0, &width, &height);
+
+	dib = nact->ags.dib;
+	dp = GETOFFSET_PIXEL(dib, x0, y0);
+
+	uint32_t pic24s = PIX24(*src, *(src+1), *(src+2));
+	uint32_t pic24d = PIX24(*dst, *(dst+1), *(dst+2));
+	uint32_t *yl;
+
+	for (y = 0; y < height; y++) {
+		yl = (uint32_t *)(dp + y * dib->sdl_surface->pitch);
+		for (x = 0; x < width; x++) {
+			if (*yl == pic24s) {
+				*yl = pic24d;
+			}
+			yl++;
+		}
+	}
 }
 
 static void ChangeNotColor() {
@@ -207,8 +252,8 @@ static void ResetAnimeData() {
 	
 	if (no > 0 && no <= SLOT) {
 		memset(&src[no-1], 0, sizeof(struct animsrc));
-		memset(&s0[no-1],  0, sizeof(struct _s2));
-		memset(&s2[no-1],  0, sizeof(struct _s0));
+		memset(&s0[no-1],  0, sizeof(struct _s0));
+		memset(&s2[no-1],  0, sizeof(struct _s2));
 	} else {
 		memset(src, 0, sizeof(struct animsrc) * SLOT);
 		memset(s0,  0, sizeof(struct _s0) * SLOT);
@@ -434,7 +479,6 @@ static void PlayAnimeData() {
 	int interval, loop;
 	int i;
 	bool is_backcopied;
-	surface_t *dib;
 	
 	TRACE("ShGraph.PlayAnimeData %d,%d,%d,%d,%d,%d:", p1, p2, p3, p4, p5, p6);
 	
@@ -447,8 +491,6 @@ static void PlayAnimeData() {
 	}
 	if (p1 == 0) return;
 	
-	dib = ags_getDIB();
-	
 	for (loop = 0; loop < p1; loop++) {
 		int cnt = sys_get_ticks();
 		is_backcopied = false;
@@ -458,12 +500,6 @@ static void PlayAnimeData() {
 			int dstno = s1[i].add_p3;
 			int wavno = s1[i].add_p6;
 			
-#if 0
-			printf("loop=%d,i=%d,w_1000A378=%d,add_p4=%d,srcno=%d, dstno=%d,dst_p1=%d,dst_p2=%d\n",
-			       loop, i, s1[i].w_1000A378, s1[i].add_p4,
-			       srcno, dstno,
-			       *s0[dstno].dst_p1, *s0[dstno].dst_p2);
-#endif
 			if (loop < s1[i].w_1000A378) continue;
 			
 			if (s1[i].add_p4 != 0) {
@@ -476,25 +512,28 @@ static void PlayAnimeData() {
 				}
 				
 				if (wavno != 0) {
-					if (wavno > 255) {
-						mus_pcm_stop(wavno % 255);
-					}
-					// printf("wavPlay %d\n", wavno % 256);
-					mus_wav_play(wavno % 256, 1);
 					s1[i].add_p6 = 0;
+					play_anime_wav(wavno);
+				}
+
+				if (srcno < 0 || srcno >= SLOT || dstno < 0 || dstno >= SLOT ||
+				    src[srcno].uw <= 0 || !add_p5[i] ||
+				    !s0[dstno].dst_p1 || !s0[dstno].dst_p2) {
+					s1[i].add_p4--;
+					continue;
 				}
 				
 				sx = src[srcno].x + (*add_p5[i] % src[srcno].uw) * src[srcno].w;
 				sy = src[srcno].y + (*add_p5[i] / src[srcno].uw) * src[srcno].h;
 				
-				dx = *(s0[dstno].dst_p1) + s2[dstno].dst_p3 -10000;
-				dy = *(s0[dstno].dst_p2) + s2[dstno].dst_p4 -10000;
-				if (dx > 10000) dx = 0;
-				if (dy > 10000) dy = 0;
+				dx = *(s0[dstno].dst_p1) + s2[dstno].dst_p3 - 10000;
+				dy = *(s0[dstno].dst_p2) + s2[dstno].dst_p4 - 10000;
+				if ((uint16_t)dx > 9999) dx = 0;
+				if ((uint16_t)dy > 9999) dy = 0;
 				
 				copy_sprite(sx, sy,
 					    src[srcno].w, src[srcno].h, 
-					    maprect.x + dx, maprect.y + dy,
+					    dx, dy,
 					    src[srcno].r, src[srcno].g, src[srcno].b);
 				
 				*(s0[dstno].dst_p1) += (s2[dstno].dst_p5 - 10000);
@@ -516,12 +555,7 @@ static void PlayAnimeData() {
 				if (wavno == 0) continue;
 				
 				s1[i].add_p6 = 0;
-				
-				if (wavno > 255) {
-					mus_wav_stop(wavno % 256);
-				}
-				mus_wav_play(wavno % 256, 1);
-				// printf("wavPlay %d\n", wavno % 256);
+				play_anime_wav(wavno);
 			}
 		}
 		if (is_backcopied && !SDL_RectEmpty(&maprect))

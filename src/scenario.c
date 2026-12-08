@@ -50,6 +50,12 @@ static dridata *dfile;   // dri object for current page
 static dridata *datatbl; // dri object for data table
 
 static void stack_reserve(int size) {
+	if (!stack_buf) {
+		stack_buf = malloc(stack_size);
+		if (!stack_buf)
+			NOMEMERR();
+		stack_top = stack_buf;
+	}
 	if (stack_top + size < stack_buf + stack_size)
 		return;
 	int n = stack_top - stack_buf;
@@ -697,8 +703,8 @@ static void pop_state(uint8_t tag) {
 		break;
 	case STACK_TEXTLOC:
 		{
-			int x = stack_pop_dword();
 			int y = stack_pop_dword();
+			int x = stack_pop_dword();
 			msg_setMessageLocation(x, y);
 		}
 		break;

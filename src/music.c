@@ -19,15 +19,20 @@
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  *
 */
+#include <string.h>
 #include "portab.h"
 
 #include "system.h"
 #include "music.h"
 #include "music_private.h"
 
+#define WAV_CHANNEL_MAX 128
+
 struct _musprvdat musprv;
+static bool wav_paused[WAV_CHANNEL_MAX];
 
 bool mus_init(int audio_buffer_size) {
+	memset(wav_paused, 0, sizeof(wav_paused));
 	for (int i = 0; i < 16; i++)
 		prv.volval[i] = 100;
 	musbgm_init(DRIFILE_BGM, 0);
@@ -45,6 +50,7 @@ void mus_exit(void) {
 }
 
 void mus_reset(void) {
+	memset(wav_paused, 0, sizeof(wav_paused));
 	musbgm_reset();
 	muscd_reset();
 	if (prv.midi_valid) musmidi_reset();
@@ -197,6 +203,8 @@ bool mus_pcm_get_state() {
  *           1: する
  */ 
 bool mus_mixer_fadeout_start(int device, int time, int volume, int stop) {
+	if (device == MIX_CD)
+		return muscd_fadestart(time, volume, stop);
 	if (device == MIX_MIDI)
 		return musmidi_fadestart(time, volume, stop);
 	WARNING("(device=%d, time=%d, volume=%d, stop=%d) not implemented", device, time, volume, stop);
@@ -211,6 +219,8 @@ bool mus_mixer_fadeout_start(int device, int time, int volume, int stop) {
  *           false -> フェード中でない
  */
 bool mus_mixer_fadeout_get_state(int device) {
+	if (device == MIX_CD)
+		return muscd_fading();
 	if (device == MIX_MIDI)
 		return musmidi_fading();
 	WARNING("(device=%d) not implemented", device);
@@ -222,6 +232,14 @@ bool mus_mixer_fadeout_get_state(int device) {
  *   device: 指定デバイス
  */
 void mus_mixer_fadeout_stop(int device) {
+	if (device == MIX_CD) {
+		muscd_fadestop();
+		return;
+	}
+	if (device == MIX_MIDI) {
+		musmidi_fadestop();
+		return;
+	}
 	WARNING("not implemented");
 }
 
@@ -253,14 +271,16 @@ bool mus_mixer_set_level(int device, int level) {
 bool mus_wav_load(int ch, int num) {
 	if (!prv.pcm_valid) return false;
 
-	if (ch < 0 || ch > 128) return false;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return false;
+	wav_paused[ch] = false;
 	return muspcm_load_no(ch + 1, num);
 }
 
 bool mus_wav_load_data(int ch, uint8_t *buf, uint32_t len) {
 	if (!prv.pcm_valid) return false;
 
-	if (ch < 0 || ch > 128) return false;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return false;
+	wav_paused[ch] = false;
 	return muspcm_load_data(ch + 1, buf, len);
 }
 
@@ -270,7 +290,8 @@ bool mus_wav_load_data(int ch, uint8_t *buf, uint32_t len) {
  */
 void mus_wav_unload(int ch) {
 	if (!prv.pcm_valid) return;
-	if (ch < 0 || ch > 128) return;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return;
+	wav_paused[ch] = false;
 	muspcm_unload(ch + 1);
 }
 
@@ -282,7 +303,8 @@ void mus_wav_unload(int ch) {
  */
 bool mus_wav_play(int ch, int loop) {
 	if (!prv.pcm_valid) return false;
-	if (ch < 0 || ch > 128) return false;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return false;
+	wav_paused[ch] = false;
 	return muspcm_start(ch + 1, loop);
 }
 
@@ -292,8 +314,31 @@ bool mus_wav_play(int ch, int loop) {
  */
 void mus_wav_stop(int ch) {
 	if (!prv.pcm_valid) return;
-	if (ch < 0 || ch > 128) return;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return;
+	wav_paused[ch] = false;
 	muspcm_stop(ch + 1);
+}
+
+void mus_wav_pause(int ch) {
+	if (!prv.pcm_valid) return;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return;
+	if (!muspcm_isplaying(ch + 1)) return;
+	muspcm_pause(ch + 1);
+	wav_paused[ch] = true;
+}
+
+void mus_wav_unpause(int ch) {
+	if (!prv.pcm_valid) return;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return;
+	if (!wav_paused[ch]) return;
+	wav_paused[ch] = false;
+	muspcm_unpause(ch + 1);
+}
+
+bool mus_wav_is_paused(int ch) {
+	if (!prv.pcm_valid) return false;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return false;
+	return wav_paused[ch];
 }
 
 /*
@@ -303,6 +348,8 @@ void mus_wav_stop(int ch) {
  *   return: 演奏時間(msec) 65535ms で飽和
  */
 int mus_wav_get_playposition(int ch) {
+	if (!prv.pcm_valid) return 0;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return 0;
 	return muspcm_getpos(ch + 1);
 }
 
@@ -316,7 +363,10 @@ int mus_wav_get_playposition(int ch) {
  *             1: する
  */
 bool mus_wav_fadeout_start(int ch, int time, int volume, int stop) {
+	if (!prv.pcm_valid) return false;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return false;
 	if (volume == 0 && stop) {
+		wav_paused[ch] = false;
 		muspcm_fadeout(ch + 1, time);
 		return true;
 	}
@@ -351,7 +401,7 @@ bool mus_wav_fadeout_get_state(int ch) {
  */
 void mus_wav_waitend(int ch) {
 	if (!prv.pcm_valid) return;
-	if (ch < 0 || ch > 128) return;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return;
 	muspcm_waitend(ch + 1);
 }
 
@@ -373,6 +423,8 @@ void mus_wav_waittime(int ch, int time) {
  *   return: 時間(msec) 65535ms で飽和
  */
 int mus_wav_wavtime(int ch) {
+	if (!prv.pcm_valid) return 0;
+	if (ch < 0 || ch >= WAV_CHANNEL_MAX) return 0;
 	return muspcm_getwavelen(ch + 1);
 }
 

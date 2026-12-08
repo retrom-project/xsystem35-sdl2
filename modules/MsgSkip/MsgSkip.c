@@ -33,11 +33,19 @@ static void Start() {
 	vmvar_t *p1 = getCaliVariable();
 	int p2 = getCaliValue();
 
-	char *fname_utf8 = toUTF8(svar_get(p2));
+	const char *fname = svar_get(p2);
+	if (!fname || !*fname) {
+		*p1 = 3;
+		TRACE("MsgSkip.Start %p,%d: (empty)", p1, p2);
+		return;
+	}
+
+	char *fname_utf8 = toUTF8(fname);
 	char *path = fc_get_path(fname_utf8);
 	msgskip_init(path);
 	free(path);
 	free(fname_utf8);
+	*p1 = 0;
 
 	TRACE("MsgSkip.Start %p,%d:", p1, p2);
 }

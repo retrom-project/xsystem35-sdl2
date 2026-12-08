@@ -25,6 +25,8 @@ export function openAudio(doc, canvas) {
     playBytes: async () => {},
     stop: () => {},
     fade: () => {},
+    isFading: () => false,
+    stopFade: () => {},
     getPosition: () => 0,
     setValance: () => {},
   };
@@ -85,6 +87,9 @@ export function openAudio(doc, canvas) {
     channel: 1,
     startTime: null,
     playing: false,
+    paused: false,
+    pausedOffset: 0,
+    loop: 1,
   }));
 
   const effectiveGain = (slot) => {
@@ -92,11 +97,7 @@ export function openAudio(doc, canvas) {
     return Math.max(0, Math.min(2, s.gain * (valance[s.channel] ?? 1.0)));
   };
 
-  const stopSlot = (slot, clearBuffer = false) => {
-    const s = slots[slot];
-    if (!s) return;
-    s.playing = false;
-    s.startTime = null;
+  const detachSlotNodes = (s) => {
     for (const key of ["node", "rightNode"]) {
       if (s[key]) {
         try {
@@ -111,10 +112,87 @@ export function openAudio(doc, canvas) {
       try { s.gainNode.disconnect(); } catch {}
       s.gainNode = null;
     }
+  };
+
+  const stopSlot = (slot, clearBuffer = false) => {
+    const s = slots[slot];
+    if (!s) return;
+    s.playing = false;
+    s.paused = false;
+    s.pausedOffset = 0;
+    s.startTime = null;
+    detachSlotNodes(s);
     if (clearBuffer || slot === 0) {
       s.buffer = null;
       s.rightBuffer = null;
     }
+  };
+
+  const startSlotAt = (slot, loop, offset) => {
+    const s = slots[slot];
+    if (closed || !s || !s.buffer) return false;
+    stopSlot(slot, false);
+    tryResume();
+    const gainNode = context.createGain();
+    gainNode.gain.value = effectiveGain(slot);
+    gainNode.connect(masterGain);
+    s.gainNode = gainNode;
+    s.loop = loop;
+
+    if (s.rightBuffer) {
+      const lsrc = context.createBufferSource();
+      const rsrc = context.createBufferSource();
+      lsrc.buffer = s.buffer;
+      rsrc.buffer = s.rightBuffer;
+      const merger = context.createChannelMerger(2);
+      merger.connect(gainNode);
+      lsrc.connect(merger, 0, 0);
+      rsrc.connect(merger, 0, 1);
+      let ended = 0;
+      const onEnd = () => {
+        ended += 1;
+        if (ended >= 2 && s.node === lsrc) {
+          s.playing = false;
+          s.startTime = null;
+        }
+      };
+      lsrc.onended = onEnd;
+      rsrc.onended = onEnd;
+      s.node = lsrc;
+      s.rightNode = rsrc;
+      s.playing = true;
+      const clampedL = s.buffer.duration > 0 ? Math.min(offset, s.buffer.duration) : 0;
+      const clampedR = s.rightBuffer.duration > 0 ? Math.min(offset, s.rightBuffer.duration) : 0;
+      s.startTime = context.currentTime - offset;
+      lsrc.start(0, clampedL);
+      rsrc.start(0, clampedR);
+      return true;
+    }
+
+    const src = context.createBufferSource();
+    src.buffer = s.buffer;
+    src.connect(gainNode);
+    src.onended = () => {
+      if (s.node === src) {
+        s.playing = false;
+        s.startTime = null;
+      }
+    };
+    if (loop !== 1) src.loop = true;
+    s.node = src;
+    s.playing = true;
+    const dur = s.buffer.duration || 0;
+    const safeOffset = dur > 0
+      ? (loop !== 1 ? (offset % dur) : Math.min(offset, dur))
+      : 0;
+    s.startTime = context.currentTime - offset;
+    if (loop <= 1) {
+      src.start(0, safeOffset);
+    } else {
+      const remaining = Math.max(0, dur * loop - offset);
+      src.start(0, safeOffset, remaining);
+    }
+    return true;
   };
 
   const pcm = {
@@ -175,62 +253,7 @@ export function openAudio(doc, canvas) {
       stopSlot(slot, true);
     },
     start(slot, loop) {
-      const s = slots[slot];
-      if (closed || !s || !s.buffer) return false;
-      stopSlot(slot, false);
-      tryResume();
-      const gainNode = context.createGain();
-      gainNode.gain.value = effectiveGain(slot);
-      gainNode.connect(masterGain);
-      s.gainNode = gainNode;
-
-      if (s.rightBuffer) {
-        const lsrc = context.createBufferSource();
-        const rsrc = context.createBufferSource();
-        lsrc.buffer = s.buffer;
-        rsrc.buffer = s.rightBuffer;
-        const merger = context.createChannelMerger(2);
-        merger.connect(gainNode);
-        lsrc.connect(merger, 0, 0);
-        rsrc.connect(merger, 0, 1);
-        let ended = 0;
-        const onEnd = () => {
-          ended += 1;
-          if (ended >= 2 && s.node === lsrc) {
-            s.playing = false;
-            s.startTime = null;
-          }
-        };
-        lsrc.onended = onEnd;
-        rsrc.onended = onEnd;
-        s.node = lsrc;
-        s.rightNode = rsrc;
-        s.playing = true;
-        s.startTime = context.currentTime;
-        lsrc.start();
-        rsrc.start();
-        return true;
-      }
-
-      const src = context.createBufferSource();
-      src.buffer = s.buffer;
-      src.connect(gainNode);
-      src.onended = () => {
-        if (s.node === src) {
-          s.playing = false;
-          s.startTime = null;
-        }
-      };
-      if (loop !== 1) src.loop = true;
-      s.node = src;
-      s.playing = true;
-      s.startTime = context.currentTime;
-      if (loop <= 1) {
-        src.start();
-      } else {
-        src.start(0, 0, s.buffer.duration * loop);
-      }
-      return true;
+      return startSlotAt(slot, loop, 0);
     },
     stop(slot) {
       stopSlot(slot, false);
@@ -249,12 +272,32 @@ export function openAudio(doc, canvas) {
         s.rightNode?.stop(endAt);
       } catch {}
     },
-    pause() {},
-    resume() {},
+    pause(slot) {
+      const s = slots[slot];
+      if (!s || !s.playing || s.paused || !s.buffer) return;
+      const elapsed = s.startTime !== null ? Math.max(0, context.currentTime - s.startTime) : 0;
+      const dur = s.buffer.duration || 0;
+      if (dur > 0) {
+        s.pausedOffset = s.loop !== 1 ? (elapsed % dur) : Math.min(elapsed, dur);
+      } else {
+        s.pausedOffset = 0;
+      }
+      s.paused = true;
+      s.playing = false;
+      s.startTime = null;
+      detachSlotNodes(s);
+    },
+    resume(slot) {
+      const s = slots[slot];
+      if (closed || !s || !s.paused || !s.buffer) return;
+      const offset = s.pausedOffset;
+      const loop = s.loop;
+      startSlotAt(slot, loop, offset);
+    },
     getPos(slot) {
       const s = slots[slot];
       if (!s || !s.playing || s.startTime === null) return 0;
-      return Math.max(0, Math.round((context.currentTime - s.startTime) * 1000));
+      return Math.max(1, Math.round((context.currentTime - s.startTime) * 1000));
     },
     setVol(slot, vol) {
       const s = slots[slot];
@@ -288,15 +331,33 @@ export function openAudio(doc, canvas) {
   let cdGeneration = 0;
   let cdValance = 1.0;
   let cdFadeGain = 1.0;
+  let cdFadeActive = false;
+  let cdFadeStop = false;
+  let cdFadeEndWallMs = 0;
+  let cdFadeTimer = null;
   const cdCache = new Map();
   const MAX_CD_CACHE = 4;
   const cdGain = context.createGain();
   cdGain.gain.value = 1.0;
   cdGain.connect(masterGain);
 
+  const clearCdFadeTimer = () => {
+    if (cdFadeTimer !== null) {
+      clearTimeout(cdFadeTimer);
+      cdFadeTimer = null;
+    }
+  };
+
   const stopCdNow = () => {
+    clearCdFadeTimer();
+    cdFadeActive = false;
+    cdFadeStop = false;
+    cdFadeEndWallMs = 0;
+    cdFadeGain = 1.0;
     cdGeneration += 1;
     cdTrack = 0;
+    cdGain.gain.cancelScheduledValues(context.currentTime);
+    cdGain.gain.setValueAtTime(cdValance, context.currentTime);
     if (cdNode) {
       try {
         cdNode.onended = null;
@@ -359,29 +420,61 @@ export function openAudio(doc, canvas) {
       }
     },
     stop(fadeMs = 0) {
-      if (fadeMs > 0 && cdNode) {
-        const gen = cdGeneration;
-        const endAt = context.currentTime + fadeMs / 1000;
-        cdGain.gain.cancelScheduledValues(context.currentTime);
-        cdGain.gain.setValueAtTime(cdGain.gain.value, context.currentTime);
-        cdGain.gain.linearRampToValueAtTime(0, endAt);
-        setTimeout(() => {
-          if (gen === cdGeneration) stopCdNow();
-        }, fadeMs + 20);
+      if (fadeMs > 0 && (cdNode || cdTrack)) {
+        cdPlayer.fade(fadeMs, 0, true);
         return;
       }
       stopCdNow();
     },
-    fade(durationMs, target) {
+    fade(durationMs, target, stop = false) {
+      clearCdFadeTimer();
       cdFadeGain = Math.max(0, Math.min(1, target));
       const desired = cdFadeGain * cdValance;
       cdGain.gain.cancelScheduledValues(context.currentTime);
-      if (durationMs <= 0) {
+      if (durationMs <= 0 || (!cdNode && !cdTrack)) {
         cdGain.gain.setValueAtTime(desired, context.currentTime);
+        cdFadeActive = false;
+        cdFadeStop = false;
+        cdFadeEndWallMs = 0;
+        if (stop) stopCdNow();
       } else {
+        const gen = cdGeneration;
         cdGain.gain.setValueAtTime(cdGain.gain.value, context.currentTime);
         cdGain.gain.linearRampToValueAtTime(desired, context.currentTime + durationMs / 1000);
+        cdFadeActive = true;
+        cdFadeStop = Boolean(stop);
+        cdFadeEndWallMs = Date.now() + durationMs;
+        cdFadeTimer = setTimeout(() => {
+          cdFadeTimer = null;
+          if (gen !== cdGeneration) return;
+          const shouldStop = cdFadeStop;
+          cdFadeActive = false;
+          cdFadeStop = false;
+          cdFadeEndWallMs = 0;
+          if (shouldStop) stopCdNow();
+        }, durationMs);
       }
+    },
+    isFading() {
+      if (!cdFadeActive) return false;
+      if (Date.now() >= cdFadeEndWallMs) {
+        clearCdFadeTimer();
+        const shouldStop = cdFadeStop;
+        cdFadeActive = false;
+        cdFadeStop = false;
+        cdFadeEndWallMs = 0;
+        if (shouldStop) stopCdNow();
+        return false;
+      }
+      return true;
+    },
+    stopFade() {
+      clearCdFadeTimer();
+      cdFadeActive = false;
+      cdFadeStop = false;
+      cdFadeEndWallMs = 0;
+      cdGain.gain.cancelScheduledValues(context.currentTime);
+      cdGain.gain.setValueAtTime(cdFadeGain * cdValance, context.currentTime);
     },
     getPosition() {
       if (!cdTrack || !cdNode) return 0;

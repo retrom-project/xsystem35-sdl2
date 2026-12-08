@@ -68,8 +68,8 @@ bool musbgm_play(int no, int time, int vol, int loop_count) {
 		const bytes = Module.HEAPU8.slice($1, $1 + $2);
 		_free($1);
 		if (Module.shell && Module.shell.cdPlayer) {
-			Module.shell.cdPlayer.fade($3, $4 / 100);
 			Module.shell.cdPlayer.playBytes($0, bytes, $5);
+			Module.shell.cdPlayer.fade($3, $4 / 100, false);
 		}
 	}, no, copy, len, time * 10, vol, loop_count == 0 ? 1 : 0);
 	return true;

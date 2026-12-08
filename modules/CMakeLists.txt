@@ -68,6 +68,27 @@ if (NOT ANDROID AND NOT EMSCRIPTEN)
   add_executable(modules_tests SACT/list_test.c)
   target_link_libraries(modules_tests PRIVATE modules)
   add_test(NAME modules_tests COMMAND modules_tests)
+
+  add_executable(audit_regression_tests
+    audit_regression_test.c
+    ShCalc/ShCalc.c
+    ShArray/ShArray.c
+    ShString/ShString.c
+    ShPort/ShPort.c
+    ShGraph/ShGraph.c
+    ShSound/ShSound.c
+    MsgSkip/MsgSkip.c
+    Gpx/Gpx.c
+    ../src/cmdn.c
+    ../src/cmdb.c
+    ../src/music.c
+    ../src/music_cdrom.c
+    ../src/music_midi.c
+    )
+  target_include_directories(audit_regression_tests PRIVATE . lib Gpx)
+  target_compile_options(audit_regression_tests PRIVATE -Wno-pointer-sign -Wall)
+  target_link_libraries(audit_regression_tests PRIVATE src_lib sdl m)
+  add_test(NAME audit_regression_tests COMMAND audit_regression_tests)
 endif()
 
 target_compile_options(modules PRIVATE -Wno-pointer-sign)
