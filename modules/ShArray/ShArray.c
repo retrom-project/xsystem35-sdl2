@@ -50,6 +50,11 @@ static void GetAtArray(void) { /* 0 */
 	int i, j;
 
 	TRACE("ShArray.GetAtArray %p,%d,%d,%p:", vAry, cnt, type, vResult);
+
+	if (cnt <= 0) {
+		*vResult = 0;
+		return;
+	}
 	
 	j = *vAry; vAry++;
 	for (i = 1; i < cnt; i++) {
@@ -171,12 +176,10 @@ static void DivAtArray(void) { /* 4 */
 	int cnt    = getCaliValue();
 	int i;
 	
-	TRACE("ShArray.DivAtArray: %d,%d,%d:", vAry1, vAry2, cnt);
+	TRACE("ShArray.DivAtArray: %p,%p,%d:", vAry1, vAry2, cnt);
 	
 	for (i = 0; i < cnt; i++) {
-		if (*vAry2 == 0) {
-			*vAry1 = 0;
-		} else {
+		if (*vAry2 != 0) {
 			int result = (*vAry1) / (*vAry2);
 			if (result > 65535) {
 				*vAry1 = 65535;
@@ -201,7 +204,7 @@ static void MinAtArray(void) { /* 5 */
 	int cnt    = getCaliValue();
 	int i;
 	
-	TRACE("ShArray.MinAtArray: %d,%d,%d:", vAry1, vAry2, cnt);
+	TRACE("ShArray.MinAtArray: %p,%p,%d:", vAry1, vAry2, cnt);
 	
 	for (i = 0; i < cnt; i++) {
 		if (*vAry1 < *vAry2) {
@@ -224,7 +227,7 @@ static void MaxAtArray(void) { /* 6 */
 	int cnt    = getCaliValue();
 	int i;
 	
-	TRACE("ShArray.MaxAtArray: %d,%d,%d:", vAry1, vAry2, cnt);
+	TRACE("ShArray.MaxAtArray: %p,%p,%d:", vAry1, vAry2, cnt);
 	
 	for (i = 0; i < cnt; i++) {
 		if (*vAry1 > *vAry2) {
@@ -464,14 +467,14 @@ static void AndEquArray(void) { /* 16 */
 	TRACE("ShArray.AndEquArray %p,%d,%d,%p:", vAry, cnt, val, vResults);
 	
 	for (i = 0; i < cnt; i++) {
-		*vResults &= ((*vAry == val) ? 1 : 0);
+		*vResults = (*vResults && (*vAry == val)) ? 1 : 0;
 		vResults++; vAry++;
 	}
 }
 
 static void AndNotArray(void) { /* 17 */
 	/*
-	  配列 vAry 中で val と等しくないならば、vResult と 1 の AND を
+	  配列 vAry 中で val と等しくないならば、vResult と 1 の論理AND を
 	  違う場合は 0 をかく。
 	  
 	   vAry: 配列
@@ -488,14 +491,14 @@ static void AndNotArray(void) { /* 17 */
 	TRACE("ShArray.AndNotArray %p,%d,%d,%p:", vAry, cnt, val, vResults);
 	
 	for (i = 0; i < cnt; i++) {
-		*vResults &= ((*vAry != val) ? 1 : 0);
+		*vResults = (*vResults && (*vAry != val)) ? 1 : 0;
 		vResults++; vAry++;
 	}
 }
 
 static void AndLowArray(void) { /* 18 */
 	/*
-	  配列 vAry が min よりも小さいならば、vResult と 1 の AND を
+	  配列 vAry が min よりも小さいならば、vResult と 1 の論理AND を
 	  そうでないならば 0 をかく。
 	  
 	   vAry: 配列
@@ -509,22 +512,22 @@ static void AndLowArray(void) { /* 18 */
 	vmvar_t *vResults = getCaliVariable();
 	int i;
 	
-	TRACE("ShArray.AndLowArray: %d,%d,%d,%d:", vAry, cnt, min, vResults);
+	TRACE("ShArray.AndLowArray: %p,%d,%d,%p:", vAry, cnt, min, vResults);
 	
 	for (i = 0; i < cnt; i++) {
-		*vResults &= ((*vAry < min) ? 1 : 0);
+		*vResults = (*vResults && (*vAry < min)) ? 1 : 0;
 		vResults++; vAry++;
 	}
 }
 
 static void AndHighArray(void) { /* 19 */
 	/*
-	  配列 vAry が min よりも大きいならば、vResult と 1 の AND を
+	  配列 vAry が max よりも大きいならば、vResult と 1 の論理AND を
 	  そうでないならば 0 をかく。
 	  
 	   vAry: 配列
 	   cnt : 個数
-	   max : 最小値
+	   max : 最大値
 	   vResults  : 結果を代入する配列
 	*/
 	vmvar_t *vAry     = getCaliVariable();
@@ -536,14 +539,14 @@ static void AndHighArray(void) { /* 19 */
 	TRACE("ShArray.AndHighArray: %p,%d,%d,%p:", vAry, cnt, max, vResults);
 	
 	for (i = 0; i < cnt; i++) {
-		*vResults &= ((*vAry > max) ? 1 : 0);
+		*vResults = (*vResults && (*vAry > max)) ? 1 : 0;
 		vResults++; vAry++;
 	}
 }
 
 static void AndRangeArray(void) { /* 20 */
 	/*
-	  vAry が min から max にある場合、vResults と 1 の AND を
+	  vAry が min から max にある場合、vResults と 1 の論理AND を
 	  そうでなければ 0 をかく。
 	  
 	  vAry: 配列
@@ -559,10 +562,10 @@ static void AndRangeArray(void) { /* 20 */
 	vmvar_t *vResults = getCaliVariable();
 	int i;
 	
-	TRACE("ShArray.AndRangeArray %d,%d,%d,%d,%d:", vAry, cnt, min, max, vResults);
+	TRACE("ShArray.AndRangeArray %p,%d,%d,%d,%p:", vAry, cnt, min, max, vResults);
 	
 	for (i = 0; i < cnt; i++) {
-		*vResults &= (((*vAry > min) && (*vAry < max)) ? 1 : 0);
+		*vResults = (*vResults && (*vAry > min) && (*vAry < max)) ? 1 : 0;
 		vResults++; vAry++;
 	}
 }
@@ -570,7 +573,7 @@ static void AndRangeArray(void) { /* 20 */
 static void AndAndEquArray(void) { /* 21 */
 	/*
 	  配列 vAry と mask との AND をとって val に等しければ
-	  配列 vResults と１の AND、等しくなければ 0 を書く
+	  配列 vResults と１の論理AND、等しくなければ 0 を書く
 
 	   vAry: 配列
 	   mask: 配列にかけるマスク
@@ -586,10 +589,10 @@ static void AndAndEquArray(void) { /* 21 */
 	vmvar_t *vResults = getCaliVariable();
 	int i;
 	
-	TRACE("ShArray.AndAndEquArray: %d,%d,%d,%d,%d:", vAry, mask, cnt, val, vResults);
+	TRACE("ShArray.AndAndEquArray: %p,%d,%d,%d,%p:", vAry, mask, cnt, val, vResults);
 	
 	for (i = 0; i < cnt; i++) {
-		(*vResults) &= (((*vAry & mask) == val) ? 1 : 0);
+		*vResults = (*vResults && ((*vAry & mask) == val)) ? 1 : 0;
 		vResults++; vAry++;
 	}
 }
@@ -621,8 +624,8 @@ static void OrNotArray(void) { /* 23 */
 	TRACE("ShArray.OrNotArray %p,%d,%d,%p:", vAry, cnt, val, vResults);
 	
 	for (i = 0; i < cnt; i++) {
-		// if (*vAry != val) *vResults = 1;
-		(*vResults) |= ((*vAry != val) ? 1 : 0);
+		if (*vAry != val)
+			*vResults = 1;
 		vResults++; vAry++;
 	}
 }
@@ -806,7 +809,7 @@ static void EnumRangeArray(void) { /* 35 */
 	vmvar_t *vResult = getCaliVariable();
 	int i;
 	
-	TRACE("ShArray.EnumRangeArray %d,%d,%d,%d,%d:", vAry, cnt, min, max, vResult);
+	TRACE("ShArray.EnumRangeArray %p,%d,%d,%d,%p:", vAry, cnt, min, max, vResult);
 	
 	*vResult = 0;
 	
@@ -1054,7 +1057,7 @@ static void GrepLowOrderArray(void) { /* 44 */
 	
 	j = 65536;
 	for (i = 0; i < cnt; i++) {
-		if ((*(vAry + i) > min) && (*(vAry + i) < max) &&
+		if ((*(vAry + i) > min) && (*(vAry + i) <= max) &&
 		    (*(v1 + i) == 0) && (*(vAry + i) < j)) {
 			j = *(vAry + i);
 			k = i;
@@ -1125,7 +1128,7 @@ static void ChangeEquArray(void) { /* 46 */
 	int dst = getCaliValue();
 	int i;
 	
-	TRACE("ShArray.ChangeEquArray: %d,%d,%d,%d:", vAry, cnt, src, dst);
+	TRACE("ShArray.ChangeEquArray: %p,%d,%d,%d:", vAry, cnt, src, dst);
 	
 	for (i = 0; i < cnt; i++) {
 		if (*vAry == src) {

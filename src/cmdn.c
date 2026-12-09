@@ -126,8 +126,15 @@ void commandN_DIV() {
 	int cnt   = getCaliValue();
 	
 	TRACE("N/ %d,%d,%d:", *var1, num, cnt);
-	while(cnt--) {
-		// *var1 = (unsigned short)(*var1)/num; var1++;
+	if (cnt <= 0)
+		return;
+	if (num == 0) {
+		while (cnt--) {
+			*var1++ = 0;
+		}
+		return;
+	}
+	while (cnt--) {
 		*var1 /= num; var1++;
 	}
 }
@@ -347,7 +354,11 @@ void commandND_DIV() {
 	int w64n2 = getCaliValue();
 	int w64n3 = getCaliValue();
 	
-	longVar[w64n1] = longVar[w64n2] / longVar[w64n3];
+	if (longVar[w64n3] == 0) {
+		longVar[w64n1] = 0;
+	} else {
+		longVar[w64n1] = longVar[w64n2] / longVar[w64n3];
+	}
 	
 	TRACE("ND/ %d,%d,%d:", w64n1, w64n2, w64n3);
 }

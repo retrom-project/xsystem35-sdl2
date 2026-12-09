@@ -35,10 +35,10 @@
 #include "system.h"
 #include "xsystem35.h"
 #include "modules.h"
-#include "randMT.h"
 
-static int numbase;
-static int64_t  accumulator;
+static int numbase = 1;
+static int64_t accumulator;
+static int32_t rand_seed = 42568914;
 
 static int64_t mul64(int64_t a1, int64_t a2) {
 	return a1 * a2;
@@ -106,16 +106,18 @@ static void GetIntNum16(void) { /* 3 */
 	
 	*var = i;
 	
-	TRACE("ShCalc.GetIntNum16 %d:", var);
+	TRACE("ShCalc.GetIntNum16 %p:", var);
 }
 
 static void GetIntNum32(void) { /* 4 */
 	vmvar_t *var = getCaliVariable();
 	int64_t i = div64(accumulator, numbase);
-	
-	var[0] = i & 0xFFFF;
-	i >>= 16;
-	var[1] = i > 0xFFFF ? 0xFFFF : i;
+
+	if (i > 0xffffffffLL) {
+		i = 0xffffffffLL;
+	}
+	var[0] = (vmvar_t)(i & 0xFFFF);
+	var[1] = (vmvar_t)((i >> 16) & 0xFFFF);
 
 	TRACE("ShCalc.GetIntNum32: %p:", var);
 }
@@ -142,15 +144,27 @@ static void AddIntNum32(void) { /* 6 */
 }
 
 static void SubIntNum16(void) { /* 7 */
-	int p1 = getCaliValue();
-	
-	TRACE_UNIMPLEMENTED("ShCalc.SubIntNum16: %d:", p1);
+	vmvar_t *var = getCaliVariable();
+	int64_t sub = mul64(*var, numbase);
+
+	if (accumulator < sub) {
+		accumulator = 0;
+	} else {
+		accumulator -= sub;
+	}
+
+	TRACE("ShCalc.SubIntNum16: %p:", var);
 }
 
 static void SubIntNum32(void) { /* 8 */
 	vmvar_t *var = getCaliVariable();
+	int64_t sub = mul64(get32(var), numbase);
 
-	accumulator -= mul64(get32(var), numbase);
+	if (accumulator < sub) {
+		accumulator = 0;
+	} else {
+		accumulator -= sub;
+	}
 
 	TRACE("ShCalc.SubIntNum32: %p:", var);
 }
@@ -169,16 +183,18 @@ static void MulIntNum16(void) {  /* 9 */
 }
 
 static void MulIntNum32(void) {  /* 10 */
-	int p1 = getCaliValue();
-	
-	TRACE_UNIMPLEMENTED("ShCalc.MulIntNum32: %d:", p1);
+	vmvar_t *var = getCaliVariable();
+
+	accumulator *= mul64(get32(var), numbase);
+
+	TRACE("ShCalc.MulIntNum32: %p:", var);
 }
 
 static void DivIntNum16(void) { /* 11 */
 	/*
 	  64 bit 除算
 
-	   var: 足す数の入った変数
+	   var: 割る数の入った変数
 	 */
 	vmvar_t *var = getCaliVariable();
 	int64_t i;
@@ -190,17 +206,36 @@ static void DivIntNum16(void) { /* 11 */
 }
 
 static void DivIntNum32(void) { /* 12 */
-	int p1 = getCaliValue();
+	vmvar_t *var = getCaliVariable();
+	int64_t i = mul64(get32(var), numbase);
 
-	TRACE_UNIMPLEMENTED("ShCalc.DivIntNum32: %d:", p1);
+	accumulator = div64(accumulator, i);
+
+	TRACE("ShCalc.DivIntNum32: %p:", var);
+}
+
+static void cmp_int_num(int64_t val, int op, vmvar_t *result) {
+	*result = 0;
+	switch (op) {
+	case 1: *result = (accumulator == val) ? 1 : 0; break;
+	case 2: *result = (accumulator < val) ? 1 : 0; break;
+	case 3: *result = (accumulator > val) ? 1 : 0; break;
+	case 4: *result = (accumulator <= val) ? 1 : 0; break;
+	case 5: *result = (accumulator >= val) ? 1 : 0; break;
+	default:
+		WARNING("ShCalc.CmpIntNum: unknown operator %d", op);
+		break;
+	}
 }
 
 static void CmpIntNum16(void) { /* 13 */
-	int p1 = getCaliValue();
-	int p2 = getCaliValue();
-	int p3 = getCaliValue();
+	vmvar_t *var = getCaliVariable();
+	int op = getCaliValue();
+	vmvar_t *result = getCaliVariable();
 
-	TRACE_UNIMPLEMENTED("ShCalc.CmpIntNum16: %d,%d,%d:", p1, p2, p3);
+	cmp_int_num(*var, op, result);
+
+	TRACE("ShCalc.CmpIntNum16: %p,%d,%p:", var, op, result);
 }
 
 static void CmpIntNum32(void) { /* 14 */
@@ -208,18 +243,7 @@ static void CmpIntNum32(void) { /* 14 */
 	int op = getCaliValue();
 	vmvar_t *result = getCaliVariable();
 
-	int64_t val = mul64(get32(var), numbase);
-
-	switch (op) {
-	case 1: *result = val == accumulator; break;
-	case 2: *result = val > accumulator; break;
-	case 3: *result = val < accumulator; break;
-	case 4: *result = val >= accumulator; break;
-	case 5: *result = val <= accumulator; break;
-	default:
-		WARNING("ShCalc.CmpIntNum32: unknown operator %d", op);
-		break;
-	}
+	cmp_int_num(get32(var), op, result);
 
 	TRACE("ShCalc.CmpIntNum32: %p,%d,%p:", var, op, result);
 }
@@ -249,10 +273,31 @@ static void GetLengthNum16(void) { /* 15 */
 }
 
 static void GetLengthNum32(void) { /* 16 */
-	int p1 = getCaliValue();
-	int p2 = getCaliValue();
-	
-	TRACE_UNIMPLEMENTED("ShCalc.GetLengthNum32: %d,%d:", p1, p2);
+	vmvar_t *var     = getCaliVariable();
+	vmvar_t *vResult = getCaliVariable();
+	int64_t val = get32(var);
+
+	if (val >= 100000000LL) {
+		*vResult = 9;
+	} else if (val >= 10000000LL) {
+		*vResult = 8;
+	} else if (val >= 1000000LL) {
+		*vResult = 7;
+	} else if (val >= 100000LL) {
+		*vResult = 6;
+	} else if (val >= 10000LL) {
+		*vResult = 5;
+	} else if (val >= 1000LL) {
+		*vResult = 4;
+	} else if (val >= 100LL) {
+		*vResult = 3;
+	} else if (val >= 10LL) {
+		*vResult = 2;
+	} else {
+		*vResult = 1;
+	}
+
+	TRACE("ShCalc.GetLengthNum32: %p,%p:", var, vResult);
 }
 
 static void NumToRate(void) { /* 17 */
@@ -271,17 +316,17 @@ static void NumToRate(void) { /* 17 */
 	int p3 = getCaliValue();
 	int flag = getCaliValue();
 	vmvar_t *vResult = getCaliVariable();
-	int i;
-	
-	i = (p1 * p3) / p2;
-	
-	if (flag != 0) {
-		if ((i * p2) != (p1 * p3)) {
-			i ++;
+
+	if (p2 == 0) {
+		*vResult = 0;
+	} else {
+		int64_t num = (int64_t)p1 * p3;
+		int64_t i = num / p2;
+		if (flag != 0 && (i * p2) != num) {
+			i++;
 		}
+		*vResult = (vmvar_t)i;
 	}
-	
-	*vResult = i;
 	
 	TRACE("ShCalc.NumToRate %d,%d,%d,%d,%p:", p1, p2, p3, flag, vResult);
 	
@@ -303,17 +348,17 @@ static void NumToRateNum(void) { /* 18 */
 	int p3 = getCaliValue();
 	int flag = getCaliValue();
 	vmvar_t *vResult = getCaliVariable();
-	int i;
-	
-	i = (p1 * p2) / p3;
-	
-	if (flag != 0) {
-		if ((i * p3) != (p1 * p2)) {
-			i ++;
+
+	if (p3 == 0) {
+		*vResult = 0;
+	} else {
+		int64_t num = (int64_t)p1 * p2;
+		int64_t i = num / p3;
+		if (flag != 0 && (i * p3) != num) {
+			i++;
 		}
+		*vResult = (vmvar_t)i;
 	}
-	
-	*vResult = i;
 	
 	TRACE("ShCalc.NumToRateNum %d,%d,%d,%d,%p:", p1, p2, p3, flag, vResult);
 }
@@ -322,23 +367,29 @@ static void SetRandomSeed() {
 	/*
 	  乱数の種の設定
 	  
-	    seed: 種
+	    seed: 32bit 種を格納した変数 (var[0] + (var[1] << 16))
 	*/
-	int seed = getCaliValue();
+	vmvar_t *var = getCaliVariable();
 
-	sgenrand(seed);
+	rand_seed = (int32_t)((uint32_t)var[0] + ((uint32_t)var[1] << 16));
 	
-	TRACE("ShCalc.SetRandomSeed %d:", seed);
+	TRACE("ShCalc.SetRandomSeed %p:", var);
 }
 
 static void GetRandomNumA() {
 	int num  = getCaliValue();
 	vmvar_t *var = getCaliVariable();
 
-	if (num == 0 || num == 1) {
-		*var = num;
+	int32_t s = 16807 * (rand_seed % 127773) - 2836 * (rand_seed / 127773);
+	if (s <= 0) {
+		s += 2147483647;
+	}
+	rand_seed = s;
+
+	if (num <= 0) {
+		*var = 0;
 	} else {
-		*var = (int)(genrand() * num) + 1;
+		*var = (vmvar_t)(((int)((double)rand_seed * 0.04656612875245797) % num) + 1);
 	}
 	
 	TRACE("ShCalc.GetRandomNumA %d,%p:", num, var);
@@ -352,13 +403,9 @@ static void NumToBit() {
 	*/
 	int beki = getCaliValue();
 	vmvar_t *var = getCaliVariable();
-	int i, j = 1;
-	
-	if (beki < 17) {
-		for (i = 1; i < beki; i++) {
-			j <<= 1;
-		}
-		*var = j;
+
+	if (beki >= 1 && beki <= 16) {
+		*var = (vmvar_t)(1u << (beki - 1));
 	} else {
 		*var = 0;
 	}

@@ -38,9 +38,9 @@
 #include "input.h"
 #include "input_modal.h"
 
-// キー変換テーブル
-#define KEYMAP_MAX 8
-static uint8_t *keymap[KEYMAP_MAX];
+// キー変換テーブル (1..10)
+#define KEYMAP_MAX 10
+static uint16_t *keymap[KEYMAP_MAX];
 
 static void OutputMessageBox(void) { /* 0 */
 	int p1 = getCaliValue();
@@ -54,6 +54,7 @@ static void OutputMessageBox(void) { /* 0 */
 	char *msg_utf8 = toUTF8(svar_get(msg));
 
 	sys_show_message_box(MESSAGEBOX_INFO, title_utf8, msg_utf8);
+	*res = 1;
 
 	free(title_utf8);
 	free(msg_utf8);
@@ -96,26 +97,26 @@ static void InputListNum(void) { /* 1 */
 static void Init(void) {
 	int p1 = getCaliValue();
 	
-	TRACE_UNIMPLEMENTED("ShPort.Init: %d:", p1);
+	TRACE("ShPort.Init: %d:", p1);
 }
 
 /**
  * ShPort:InitKeyStatus
  *   指定のキーコードマップの初期化
- *   @param no: キーコードマップの番号(1~)
+ *   @param no: キーコードマップの番号(1~10)
  */
 static void InitKeyStatus(void) {
 	int no = getCaliValue();
 	
-	if (no >= KEYMAP_MAX) {
-		WARNING("Overflow keymap table(p1)", no);
+	if (no <= 0 || no > KEYMAP_MAX) {
+		WARNING("Overflow keymap table(%d)", no);
 		return;
 	}
 	
-	if (keymap[no -1] == NULL) {
-		keymap[no -1] = calloc(256, sizeof(uint8_t));
+	if (keymap[no - 1] == NULL) {
+		keymap[no - 1] = calloc(NUM_KEYCODES, sizeof(uint16_t));
 	} else {
-		memset(keymap[no -1], 0, 256);
+		memset(keymap[no - 1], 0, NUM_KEYCODES * sizeof(uint16_t));
 	}
 	
 	TRACE("ShPort.InitKeyStatus: %d:", no);
@@ -133,12 +134,21 @@ static void SetKeyStatus(void) {
 	int key  = getCaliValue();
 	int func = getCaliValue();
 	
-	if (no >= KEYMAP_MAX) {
-		WARNING("Overflow keymap table(p1)", no);
+	if (no <= 0 || no > KEYMAP_MAX) {
+		WARNING("Overflow keymap table(%d)", no);
 		return;
 	}
+	if (key < 0 || key >= NUM_KEYCODES) {
+		WARNING("Keycode out of range(%d)", key);
+		return;
+	}
+	if (keymap[no - 1] == NULL) {
+		keymap[no - 1] = calloc(NUM_KEYCODES, sizeof(uint16_t));
+		if (!keymap[no - 1])
+			return;
+	}
 	
-	keymap[no -1][key] = func;
+	keymap[no - 1][key] |= (uint16_t)func;
 	
 	TRACE("ShPort.SetKeyStatus: %d,%d,%d:", no, key, func);
 }
@@ -154,14 +164,19 @@ static void GetKeyStatus(void) {
 	vmvar_t *var = getCaliVariable();
 	int i;
 	
-	if (no >= KEYMAP_MAX) {
-		WARNING("Overflow keymap table(p1)", no);
+	*var = 0;
+	if (no <= 0 || no > KEYMAP_MAX) {
+		WARNING("Overflow keymap table(%d)", no);
+		return;
+	}
+	if (keymap[no - 1] == NULL) {
 		return;
 	}
 	
-	*var = 0;
 	for (i = 0; i < NUM_KEYCODES; i++) {
-		*var |= (keymap[no -1][i] * RawKeyInfo[i]);
+		if (RawKeyInfo[i]) {
+			*var |= keymap[no - 1][i];
+		}
 	}
 	
 	TRACE("ShPort.GetKeyStatus: %d,%p:", no, var);
@@ -176,7 +191,7 @@ static void InputListString(void) {
 	int p6 = getCaliValue();
 	int p7 = getCaliValue();
 
-	TRACE_UNIMPLEMENTED("ShPort.InputListString: %d,%d,%d,%d,%d,%d,%d:", p1, p2, p3, p3, p4, p5, p6, p7);
+	TRACE_UNIMPLEMENTED("ShPort.InputListString: %d,%d,%d,%d,%d,%d,%d:", p1, p2, p3, p4, p5, p6, p7);
 }
 
 static void InputOpenFile(void) {
@@ -185,10 +200,11 @@ static void InputOpenFile(void) {
 	int p3 = getCaliValue();
 	int p4 = getCaliValue();
 	int p5 = getCaliValue();
-	int p6 = getCaliValue();
+	vmvar_t *res = getCaliVariable();
 	int p7 = getCaliValue();
 
-	TRACE_UNIMPLEMENTED("ShPort.InputOpenFile: %d,%d,%d,%d,%d,%d,%d:", p1, p2, p3, p3, p4, p5, p6, p7);
+	*res = 0;
+	TRACE_UNIMPLEMENTED("ShPort.InputOpenFile: %d,%d,%d,%d,%d,%p,%d:", p1, p2, p3, p4, p5, res, p7);
 }
 
 static void InputSaveFile(void) {
@@ -197,10 +213,11 @@ static void InputSaveFile(void) {
 	int p3 = getCaliValue();
 	int p4 = getCaliValue();
 	int p5 = getCaliValue();
-	int p6 = getCaliValue();
+	vmvar_t *res = getCaliVariable();
 	int p7 = getCaliValue();
 
-	TRACE_UNIMPLEMENTED("ShPort.InputSaveFile: %d,%d,%d,%d,%d,%d,%d:", p1, p2, p3, p3, p4, p5, p6, p7);
+	*res = 0;
+	TRACE_UNIMPLEMENTED("ShPort.InputSaveFile: %d,%d,%d,%d,%d,%p,%d:", p1, p2, p3, p4, p5, res, p7);
 }
 
 static const ModuleFunc functions[] = {

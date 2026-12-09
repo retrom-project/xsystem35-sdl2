@@ -355,7 +355,7 @@ static bool midi_fadestart(int time, int volume, int stop) {
 	if (target < 0.0f) target = 0.0f;
 	if (target > 1.0f) target = 1.0f;
 	emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
-	if (time <= 0) {
+	if (time <= 0 || !g_playing) {
 		g_fade_gain = target;
 		g_fade_active = false;
 		g_fade_stop = false;
@@ -382,6 +382,13 @@ static bool midi_fading(void) {
 	return active;
 }
 
+static void midi_fadestop(void) {
+	emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
+	g_fade_active = false;
+	g_fade_stop = false;
+	emscripten_lock_release(&midi_lock);
+}
+
 static void midi_reapply_valance(void) {
 	float v = (float)prv.volval[BGM_VOLVAL_CH] / 100.0f;
 	if (v < 0.0f) v = 0.0f;
@@ -404,5 +411,6 @@ mididevice_t midi_emscripten = {
 	.setflag = midi_setflag,
 	.fadestart = midi_fadestart,
 	.fading = midi_fading,
+	.fadestop = midi_fadestop,
 	.reapply_volume = midi_reapply_valance,
 };

@@ -80,6 +80,50 @@ static void string_variable_conversion_test(void) {
 		ASSERT_EQUAL(output[i], input[i]);
 }
 
+static void string_replace_all_test(void) {
+	// Normal multi-occurrence replacement.
+	v_set_encoding(SHIFT_JIS);
+	svar_set(0, "foo-bar-foo");
+	svar_set(1, "foo");
+	svar_set(2, "baz");
+	svar_replaceAll(0, 1, 2);
+	ASSERT_STRCMP(svar_get(0), "baz-bar-baz");
+
+	// Empty pattern is a no-op.
+	svar_set(1, "");
+	svar_replaceAll(0, 1, 2);
+	ASSERT_STRCMP(svar_get(0), "baz-bar-baz");
+
+	// Self-aliasing: target == pattern.
+	svar_set(0, "alpha");
+	svar_set(2, "beta");
+	svar_replaceAll(0, 0, 2);
+	ASSERT_STRCMP(svar_get(0), "beta");
+
+	// Self-aliasing: target == replacement.
+	svar_set(0, "aXb");
+	svar_set(1, "X");
+	svar_replaceAll(0, 1, 0);
+	ASSERT_STRCMP(svar_get(0), "aaXbb");
+
+	// Shift-JIS multi-byte boundary safety: 0x82 0x50 ('１') has trail byte 'P' (0x50).
+	svar_set(0, "\x82\x50" "P");
+	svar_set(1, "P");
+	svar_set(2, "Q");
+	svar_replaceAll(0, 1, 2);
+	ASSERT_STRCMP(svar_get(0), "\x82\x50" "Q");
+
+	// GBK multi-byte boundary safety: 0x81 0x41 has trail byte 'A' (0x41).
+	v_set_encoding(GBK);
+	svar_set(0, "\x81\x41" "A");
+	svar_set(1, "A");
+	svar_set(2, "B");
+	svar_replaceAll(0, 1, 2);
+	ASSERT_STRCMP(svar_get(0), "\x81\x41" "B");
+
+	v_set_encoding(SHIFT_JIS);
+}
+
 void variable_test(void) {
 	v_init();
 	allocate_page_test();
@@ -87,5 +131,7 @@ void variable_test(void) {
 	array_reference_test();
 	v_reset();
 	string_variable_conversion_test();
+	v_reset();
+	string_replace_all_test();
 	v_reset();
 }

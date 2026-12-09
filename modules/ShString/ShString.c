@@ -118,47 +118,63 @@ static void FillString() {
 	TRACE("ShString.FillString: %d,%d,%d,%d:", st, cnt, src, p4);
 }
 
+static bool parse_string_num(const char *str, uint64_t *out) {
+	char *utf8 = toUTF8(str);
+	const char *p = utf8 ? utf8 : "";
+	uint64_t val = 0;
+	bool found = false;
+
+	while (*p) {
+		int cp = utf8_next_codepoint(&p);
+		int digit = -1;
+		if (cp >= '0' && cp <= '9') {
+			digit = cp - '0';
+		} else if (cp >= 0xff10 && cp <= 0xff19) {
+			digit = cp - 0xff10;
+		}
+		if (digit >= 0) {
+			found = true;
+			val = val * 10 + (uint64_t)digit;
+		} else if (found) {
+			break;
+		}
+	}
+	free(utf8);
+	if (found)
+		*out = val;
+	return found;
+}
+
 static void SetStringNum16(void) {
 	/*
-	  文字列を数値に変換
-	    大文字、小文字、混在可
+	  文字列中の最初の連続する数字列を 16bit 数値に変換
+	    全角・半角混在可、数字が無い場合は var を変更しない
 	  
 	  p1: 変換元文字列番号
 	  p2: 変換された数値を格納する変数
 	*/
 	int st = getCaliValue();
 	vmvar_t *var = getCaliVariable();
-	const char *str = svar_get(st);
-	char _dst[100];
-	char *dst = _dst;
+	uint64_t val = 0;
 	
 	TRACE("ShString.SetStringNum16: %d,%p:", st, var);
 	
-	char *utf8 = toUTF8(str);
-	const char *p = utf8 ? utf8 : "";
-	while (*p && (size_t)(dst - _dst) < sizeof(_dst) - 1) {
-		int cp = utf8_next_codepoint(&p);
-		if (cp >= '0' && cp <= '9') {
-			*dst++ = (char)cp;
-		} else if (cp >= 0xff10 && cp <= 0xff19) {
-			*dst++ = (char)('0' + (cp - 0xff10));
-		} else {
-			free(utf8);
-			*var = 0;
-			return;
-		}
+	if (parse_string_num(svar_get(st), &val)) {
+		*var = (vmvar_t)(val & 0xffff);
 	}
-	free(utf8);
-	*dst = '\0';
-	
-	*var = atoi(_dst);
 }
 
 static void SetStringNum32(void) {
-	int p1 = getCaliValue();
-	vmvar_t *p2 = getCaliVariable();
+	int st = getCaliValue();
+	vmvar_t *var = getCaliVariable();
+	uint64_t val = 0;
 	
-	TRACE_UNIMPLEMENTED("ShString.SetStringNum32: %d,%p:", p1, p2);
+	TRACE("ShString.SetStringNum32: %d,%p:", st, var);
+
+	if (parse_string_num(svar_get(st), &val)) {
+		var[0] = (vmvar_t)(val & 0xffff);
+		var[1] = (vmvar_t)((val >> 16) & 0xffff);
+	}
 }
 
 static const ModuleFunc functions[] = {

@@ -374,29 +374,56 @@ int svar_getCharType(int no, int pos) {
 }
 
 void svar_replaceAll(int no, int pattern, int replacement) {
-	const char *pat = svar_get(pattern);
-	if (!*pat)
-		return;
-	const char *repl = svar_get(replacement);
-
 	if ((unsigned)no >= strvar_cnt) {
 		WARNING("string index out of range: %d", no);
 		return;
 	}
 	if (!strVar[no])
 		return;
-	char *src = strVar[no];
-	strVar[no] = NULL;
+	const char *pat_src = svar_get(pattern);
+	if (!*pat_src)
+		return;
+	const char *repl_src = svar_get(replacement);
 
-	char *start = src, *found;;
-	while ((found = strstr(start, pat))) {
-		char bak = *found;
-		*found = '\0';
-		svar_append(no, start);
-		*found = bak;
-		svar_append(no, repl);
-		start = found + strlen(pat);
+	// Copy pattern and replacement before replacing strVar[no] so aliasing is safe.
+	char *pat = strdup(pat_src);
+	char *repl = strdup(repl_src);
+	size_t pat_len = strlen(pat);
+	size_t repl_len = strlen(repl);
+
+	const char *src = strVar[no];
+	size_t cap = strlen(src) + 1;
+	size_t out_len = 0;
+	char *out = malloc(cap);
+
+	const char *p = src;
+	while (*p) {
+		if (strncmp(p, pat, pat_len) == 0) {
+			if (out_len + repl_len + 1 > cap) {
+				while (out_len + repl_len + 1 > cap)
+					cap *= 2;
+				out = realloc(out, cap);
+			}
+			memcpy(out + out_len, repl, repl_len);
+			out_len += repl_len;
+			p += pat_len;
+		} else {
+			const char *next = advance_char(p, encoding);
+			size_t step = (size_t)(next - p);
+			if (out_len + step + 1 > cap) {
+				while (out_len + step + 1 > cap)
+					cap *= 2;
+				out = realloc(out, cap);
+			}
+			memcpy(out + out_len, p, step);
+			out_len += step;
+			p = next;
+		}
 	}
-	svar_append(no, start);
-	free(src);
+	out[out_len] = '\0';
+
+	free(strVar[no]);
+	strVar[no] = out;
+	free(pat);
+	free(repl);
 }

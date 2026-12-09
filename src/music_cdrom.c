@@ -120,3 +120,22 @@ void muscd_reapply_valance(void) {
 	if (prv.cddev && prv.cddev->reapply_volume)
 		prv.cddev->reapply_volume();
 }
+
+bool muscd_fadestart(int time, int volume, int stop) {
+	if (!prv.cddev || !prv.cddev->fadestart)
+		return false;
+	if (stop)
+		prv.cd_current_track = 0;
+	return prv.cddev->fadestart(time, volume, stop);
+}
+
+bool muscd_fading(void) {
+	if (!prv.cddev || !prv.cddev->fading)
+		return false;
+	return prv.cddev->fading();
+}
+
+void muscd_fadestop(void) {
+	if (prv.cddev && prv.cddev->fadestop)
+		prv.cddev->fadestop();
+}

@@ -136,6 +136,13 @@ bool musmidi_fading(void) {
 	return prv.mididev.fading();
 }
 
+void musmidi_fadestop(void) {
+	if (!prv.midi_valid) return;
+
+	if (prv.mididev.fadestop)
+		prv.mididev.fadestop();
+}
+
 void musmidi_reapply_valance(void) {
 	if (!prv.midi_valid) return;
 
