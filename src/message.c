@@ -52,6 +52,9 @@ static int frameDot;
 /* 現在の文字表示位置 */
 static SDL_Point msgcur;
 static bool nextLineIsAfterKaigyou = false;
+static bool line_had_translation = false;
+static bool translated_line_wrapped = false;
+static int last_explicit_loc_y = -1;
 
 /* Private Methods */
 static void drawLineFrame(Bcom_WindowInfo *info);
@@ -103,6 +106,9 @@ void msg_init() {
 	msgcur.x = 0;
 	msgcur.y = 0;
 	nextLineIsAfterKaigyou = false;
+	line_had_translation = false;
+	translated_line_wrapped = false;
+	last_explicit_loc_y = -1;
 }
 
 void msg_setFontSize(int size) {
@@ -139,8 +145,11 @@ static void draw_wrapped_translated_utf8(const char *utf8) {
 	bool aa = font_get_antialias();
 	bool inside_win = msg.win &&
 		msg.win->width >= msg.MsgFontSize * 4 &&
-		msgcur.x >= msg.win->x && msgcur.x < msg.win->x + msg.win->width &&
+		msgcur.x >= msg.win->x && msgcur.x <= msg.win->x + msg.win->width &&
 		msgcur.y >= msg.win->y && msgcur.y < msg.win->y + msg.win->height;
+	if (inside_win && last_explicit_loc_y < 0) {
+		last_explicit_loc_y = msgcur.y;
+	}
 
 	const char *p = utf8;
 	while (*p) {
@@ -194,6 +203,7 @@ static void draw_wrapped_translated_utf8(const char *utf8) {
 				if (next_y + msg.MsgFontSize <= msg.win->y + msg.win->height) {
 					msgcur.x = msg.win->x;
 					msgcur.y = next_y;
+					translated_line_wrapped = true;
 				} else {
 					char *rest = strndup(seg, (size_t)(seg_end - seg));
 					draw_message_segment_utf8(rest);
@@ -206,6 +216,7 @@ static void draw_wrapped_translated_utf8(const char *utf8) {
 		if (nl) {
 			msgcur.x = msg.win->x;
 			msgcur.y += (msg.MsgFontSize + msg.LineIncrement);
+			translated_line_wrapped = true;
 			p = nl + 1;
 		} else {
 			break;
@@ -232,8 +243,14 @@ void msg_putMessage(const char *m) {
 	char *utf8 = toUTF8(m);
 	char *translated = retrom_text_hook_translate_utf8(utf8);
 	if (translated) {
+		line_had_translation = true;
 		draw_wrapped_translated_utf8(translated);
 		free(translated);
+		free(utf8);
+		return;
+	}
+	if (line_had_translation) {
+		draw_wrapped_translated_utf8(utf8);
 		free(utf8);
 		return;
 	}
@@ -252,6 +269,7 @@ void msg_nextLine() {
 	
 	msgcur.x  = msg.win->x;
 	msgcur.y += (msg.MsgFontSize + msg.LineIncrement);
+	line_had_translation = false;
 	
 	if ((msgcur.y + msg.MsgFontSize) > (msg.win->y + msg.win->height)) {
 		nextLineIsAfterKaigyou = true;
@@ -289,6 +307,9 @@ void msg_nextPage(bool innerclear) {
 	
 	msgcur.x = msg.win->x;
 	msgcur.y = msg.win->y +  msg.LineIncrement;
+	line_had_translation = false;
+	translated_line_wrapped = false;
+	last_explicit_loc_y = msgcur.y;
 	
 	if (nextLineIsAfterKaigyou) {
 		if (msg.mg_getString) msgget_at_a();
@@ -353,8 +374,25 @@ void msg_openWindow(int W, int C1, int C2, int N, int M) {
 
 void msg_setMessageLocation(int x, int y) {
 	texthook_newline();
+	bool in_win = msg.win &&
+		x >= msg.win->x && x < msg.win->x + msg.win->width &&
+		y >= msg.win->y && y < msg.win->y + msg.win->height;
+	int target_y = y;
+	if (in_win && translated_line_wrapped && last_explicit_loc_y >= 0 &&
+	    y > last_explicit_loc_y && y <= msgcur.y) {
+		// Script advanced down to the next row, but the previous translated line
+		// wrapped into this Y position; bump down below the wrapped row if space permits.
+		int bumped = msgcur.y + msg.MsgFontSize + msg.LineIncrement;
+		if (bumped + msg.MsgFontSize <= msg.win->y + msg.win->height) {
+			target_y = bumped;
+		}
+	} else if (!in_win || y <= last_explicit_loc_y) {
+		translated_line_wrapped = false;
+	}
+	last_explicit_loc_y = in_win ? y : -1;
 	msgcur.x = x;
-	msgcur.y = y;
+	msgcur.y = target_y;
+	line_had_translation = false;
 	nextLineIsAfterKaigyou = false;
 }
 
