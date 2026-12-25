@@ -32,6 +32,7 @@
 #include "ags.h"
 #include "gfx.h"
 #include "nact.h"
+#include "retrom_text_hook.h"
 #include "variable.h"
 #include "input.h"
 #include "msgskip.h"
@@ -52,11 +53,11 @@ static void replacestr_cb(void* data, void* userdata);
 static char *replacestr(char *msg);
 static void update_mark(sprite_t *sp, cginfo_t *cg);
 static int  setupmark(int wNum1, int wNum2, struct markinfo *minfo);
-static int  get_linelen(uint8_t *msg);
-static uint8_t *get_char(uint8_t *msg, char *mbuf, char *rbuf, int bufmax);
+static int  get_linelen(uint8_t *msg, CharacterEncoding enc);
+static uint8_t *get_char(uint8_t *msg, char *mbuf, char *rbuf, int bufmax, CharacterEncoding enc);
 static void append_to_log(char *msg);
-static void sactlog_newline();
-static void set_align(char *msg, sprite_t *sp, int wSize, int wAlign);
+static void sactlog_newline(bool already_utf8);
+static void set_align(char *msg, sprite_t *sp, int wSize, int wAlign, CharacterEncoding enc);
 
 
 // 文字列置き換え用 (表示時にon-the-flyで変換して表示)
@@ -263,47 +264,75 @@ void smsg_out(int wNum, int wSize, int wColorR, int wColorG, int wColorB, int wF
 
 	// 文字列置換
 	msg = replacestr(sact.msgbuf);
+	char *hooked_utf8 = NULL;
+	CharacterEncoding msg_enc = nact->encoding;
+	bool msg_is_utf8 = (msg_enc == UTF8);
+	if (retrom_text_hook_is_active()) {
+		bool translated = false;
+		hooked_utf8 = retrom_text_hook_translate_sact_buf(msg, nact->encoding, &translated);
+		if (hooked_utf8) {
+			msg = hooked_utf8;
+			msg_enc = UTF8;
+			msg_is_utf8 = true;
+		}
+	}
 	
 	// 文字アラインメントの調整
-	set_align(msg, sp, wSize, wAlign);
+	set_align(msg, sp, wSize, wAlign, msg_enc);
 	
 	while (*msg) {
-		char mbuf[20], rbuf[20];
+		char mbuf[64], rbuf[64];
 		int cw, delta, wcnt;
 		
 		wcnt = sys_get_ticks();
 		
 		mbuf[0] = rbuf[0] = '\0';
-		msg = get_char(msg, mbuf, rbuf, sizeof(mbuf) -1); 
+		msg = get_char(msg, mbuf, rbuf, sizeof(mbuf) -1, msg_enc); 
 		
 		if (mbuf[0] == '\n') {
 			sp->u.msg.dspcur.x = 0;
-			sp->u.msg.dspcur.y += (mbuf[1] + wLineSpace + wRSize + wRLineSpace);
-			set_align(msg, sp, wSize, wAlign);
+			sp->u.msg.dspcur.y += ((uint8_t)mbuf[1] + wLineSpace + wRSize + wRLineSpace);
+			set_align(msg, sp, wSize, wAlign, msg_enc);
 			
-			sactlog_newline();
+			sactlog_newline(msg_is_utf8);
 			
 			continue;
 		}
 		
 		if (rbuf[0] != '\0') {
-			int mlen = strlen(mbuf) * wSize  /2;
-			int rlen = strlen(rbuf) * wRSize /2;
+			int mlen = get_linelen((uint8_t *)mbuf, msg_enc) * wSize  /2;
+			int rlen = get_linelen((uint8_t *)rbuf, msg_enc) * wRSize /2;
 			int adjx = max(0, (mlen - rlen) /2);
 			dt_setfont(wRFont, wRSize);
-			dt_drawtext_col(sp->u.msg.canvas,
-					sp->u.msg.dspcur.x + adjx,
-					sp->u.msg.dspcur.y,
-					rbuf,
-					wColorR, wColorG, wColorB);
+			if (msg_is_utf8) {
+				dt_drawtext_col_utf8(sp->u.msg.canvas,
+						sp->u.msg.dspcur.x + adjx,
+						sp->u.msg.dspcur.y,
+						rbuf,
+						wColorR, wColorG, wColorB);
+			} else {
+				dt_drawtext_col(sp->u.msg.canvas,
+						sp->u.msg.dspcur.x + adjx,
+						sp->u.msg.dspcur.y,
+						rbuf,
+						wColorR, wColorG, wColorB);
+			}
 		}
 		dt_setfont(wFont, wSize);
 
-		cw = dt_drawtext_col(sp->u.msg.canvas,
-				     sp->u.msg.dspcur.x,
-				     sp->u.msg.dspcur.y + wRSize + wRLineSpace,
-				     mbuf,
-				     wColorR, wColorG, wColorB);
+		if (msg_is_utf8) {
+			cw = dt_drawtext_col_utf8(sp->u.msg.canvas,
+					     sp->u.msg.dspcur.x,
+					     sp->u.msg.dspcur.y + wRSize + wRLineSpace,
+					     mbuf,
+					     wColorR, wColorG, wColorB);
+		} else {
+			cw = dt_drawtext_col(sp->u.msg.canvas,
+					     sp->u.msg.dspcur.x,
+					     sp->u.msg.dspcur.y + wRSize + wRLineSpace,
+					     mbuf,
+					     wColorR, wColorG, wColorB);
+		}
 		
 		has_batched_output = true;
 		
@@ -331,7 +360,8 @@ void smsg_out(int wNum, int wSize, int wColorR, int wColorG, int wColorB, int wF
 		sp->u.msg.dspcur.x += cw;
 	}
 	
-	sactlog_newline();
+	sactlog_newline(msg_is_utf8);
+	free(hooked_utf8);
 	
 	// バッファリング中の文字のクリア
 	sact.msgbuf[0] = '\0';
@@ -475,21 +505,27 @@ void smsg_update(sprite_t *sp) {
 }
 
 // 改行を含む文字列バッファ中から、改行までの文字列の長さを取り出す
-static int get_linelen(uint8_t *msg) {
+static int get_linelen(uint8_t *msg, CharacterEncoding enc) {
 	int c = 0;
 	
 	while (*msg) {
 		if (*msg == '\n') break;
 		if (0 == strncmp("|RB|", msg, 4)) {
 			msg += 4;
-			while (*msg != '|') {
-				msg++; c++;
+			while (*msg && *msg != '|') {
+				uint8_t *next = (uint8_t *)advance_char((const char *)msg, enc);
+				c += (*msg >= 0x80 && enc == UTF8) ? 2 : (int)(next - msg);
+				msg = next;
 			}
-			msg++;
-			while (*msg != '|') {
+			if (*msg == '|') msg++;
+			while (*msg && *msg != '|') {
 				msg++;
 			}
-			msg++;
+			if (*msg == '|') msg++;
+		} else if (enc == UTF8) {
+			uint8_t *next = (uint8_t *)advance_char((const char *)msg, UTF8);
+			c += (*msg >= 0x80) ? 2 : 1;
+			msg = next;
 		} else {
 			msg++; c++;
 		}
@@ -501,30 +537,35 @@ static int get_linelen(uint8_t *msg) {
 //   改行の場合        : 改行幅もいっしょに
 //   ルビつき文字の場合: メッセージ本体と対応するルビ文字列
 //   それ以外          : 全角|半角文字１文字
-static uint8_t *get_char(uint8_t *msg, char *mbuf, char *rbuf, int bufmax) {
+static uint8_t *get_char(uint8_t *msg, char *mbuf, char *rbuf, int bufmax, CharacterEncoding enc) {
 	if (msg[0] == '\n') {
 		mbuf[0] = '\n';
 		mbuf[1] = msg[1];
 		mbuf[2] = '\0';
-		return msg +2;
+		return msg + (msg[1] ? 2 : 1);
 	}
 	
 	// ルビつき文字
 	if (0 == strncmp("|RB|", msg, 4)) {
 		int i;
 		msg += 4;
-		for (i = 0; *msg != '|' && i < bufmax; i++) {
+		for (i = 0; *msg && *msg != '|' && i < bufmax; i++) {
 			mbuf[i] = *msg++;
 		}
-		msg++; mbuf[i] = '\0';
-		for (i = 0; *msg != '|' && i < bufmax; i++) {
+		if (*msg == '|') msg++;
+		mbuf[i] = '\0';
+		for (i = 0; *msg && *msg != '|' && i < bufmax; i++) {
 			rbuf[i] = *msg++;
 		}
-		msg++; rbuf[i] = '\0';
+		if (*msg == '|') msg++;
+		rbuf[i] = '\0';
 	} else {
-		uint8_t *p = advance_char(msg, nact->encoding);
-		while (msg < p)
+		uint8_t *p = (uint8_t *)advance_char((const char *)msg, enc);
+		int copied = 0;
+		while (msg < p && copied < bufmax) {
 			*mbuf++ = *msg++;
+			copied++;
+		}
 		*mbuf = '\0';
 	}
 	return msg;
@@ -533,25 +574,27 @@ static uint8_t *get_char(uint8_t *msg, char *mbuf, char *rbuf, int bufmax) {
 // バックログ用バッファに追加
 static void append_to_log(char *msg) {
 	if (sact.logging) {
-		int len = MSGBUFMAX - (int)strlen(sact.msgbuf2);
-		strncat(sact.msgbuf2, msg, len);
+		int len = MSGBUFMAX - (int)strlen(sact.msgbuf2) - 1;
+		if (len > 0) {
+			strncat(sact.msgbuf2, msg, len);
+		}
 		sact.msgbuf2[MSGBUFMAX -1] = '\0';
 	}
 }
 
 // バックログを保存するリストに追加
-static void sactlog_newline() {
+static void sactlog_newline(bool already_utf8) {
 	if (sact.logging) {
 		if (sact.msgbuf2[0] == '\0') return;
-		sact.log = list_append(sact.log, toUTF8(sact.msgbuf2));
+		sact.log = list_append(sact.log, already_utf8 ? strdup(sact.msgbuf2) : toUTF8(sact.msgbuf2));
 		sact.msgbuf2[0] = '\0';
 	}
 }
 
 // 書き出し位置がx=0の時のみアラインメントの調整を行う
-static void set_align(char *msg, sprite_t *sp, int wSize, int wAlign) {
+static void set_align(char *msg, sprite_t *sp, int wSize, int wAlign, CharacterEncoding enc) {
 	if (sp->u.msg.dspcur.x == 0) {
-		int mlen = get_linelen(msg) * wSize/2;
+		int mlen = get_linelen((uint8_t *)msg, enc) * wSize/2;
 		int adjx = 0;
 		
 		switch (wAlign) {

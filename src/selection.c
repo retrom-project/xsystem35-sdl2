@@ -28,6 +28,8 @@
 #include "portab.h"
 #include "xsystem35.h"
 #include "ags.h"
+#include "font.h"
+#include "retrom_text_hook.h"
 #include "scenario.h"
 #include "windowframe.h"
 #include "input.h"
@@ -58,6 +60,8 @@ static int regnum;
 static int maxElementLength;
 /* 選択肢ウィンド退避 */
 static SDL_Rect saveArea;
+/* 現在の選択肢表示幅 */
+static int active_sel_width;
 /* 選択ウィンドの退避用 */
 static void *saveimg;
 static void *saveimg2;
@@ -262,14 +266,45 @@ void sel_fixElement() {
 	regnum++;
 }
 
+static char *resolve_choice_utf8(const char *raw) {
+	char *utf8 = toUTF8(raw);
+	char *translated = retrom_text_hook_translate_utf8(utf8);
+	if (translated) {
+		free(utf8);
+		return translated;
+	}
+	return utf8;
+}
+
 /* 選択肢ウィンドを開く為の準備 */
 static void init_selwindow() {
 	int i;
 	SDL_Rect r;
+	char *display_utf8[ELEMENT_MAX] = {0};
+	int max_pixel_w = 0;
+
+	FontSpec fspec = { nact->ags.font_type, nact->ags.font_weight, sel.MsgFontSize };
+	bool aa = font_get_antialias();
+	for (i = 0; i < regnum; i++) {
+		display_utf8[i] = resolve_choice_utf8(elm[i]);
+		if (sel.WinResizeWidth && retrom_text_hook_is_active()) {
+			int pw = 0;
+			font_measure_text(fspec, display_utf8[i], -1, aa, &pw, NULL);
+			if (pw > max_pixel_w)
+				max_pixel_w = pw;
+		}
+	}
 	
 	r.x = sel.win->x;
 	r.y = sel.win->y;
-	r.w = 4 + (sel.WinResizeWidth  ? sel.MsgFontSize * maxElementLength : sel.win->width);
+	int base_w = sel.WinResizeWidth ? sel.MsgFontSize * maxElementLength : sel.win->width;
+	if (sel.WinResizeWidth && max_pixel_w > base_w) {
+		int max_avail = nact->ags.world_width - r.x - sel.Framedot - 4;
+		if (max_avail > base_w)
+			base_w = min(max_pixel_w, max_avail);
+	}
+	active_sel_width = base_w;
+	r.w = 4 + base_w;
 	r.h = 2 + (sel.WinResizeHeight ? (sel.MsgFontSize +2) * regnum     : max((sel.MsgFontSize +2) * regnum, sel.win->height));
 	
 	if (sel.win->save) {
@@ -303,7 +338,8 @@ static void init_selwindow() {
 	}
 	for (i = 0; i < regnum; i++) {
 		TRACE_MESSAGE("%d:%s\n", i +1, elm[i]);
-		ags_drawString(r.x +2, r.y + i * (sel.MsgFontSize +2) +2, elm[i], sel.MsgFontColor, sel.MsgFontSize, NULL);
+		ags_drawStringUtf8(r.x +2, r.y + i * (sel.MsgFontSize +2) +2, display_utf8[i], sel.MsgFontColor, sel.MsgFontSize, NULL);
+		free(display_utf8[i]);
 	}
 	ags_updateArea(saveArea.x, saveArea.y, saveArea.w, saveArea.h);
 	
@@ -389,7 +425,11 @@ static void encloseElement(int sw, int no) {
 			lineEncloseElement(r, 255, false); break;
 		case 2:
 			ags_fillRectangle(r->x, r->y, r->w +2, r->h +2, sel.MsgFontColor);
-			ags_drawString(r->x +2, r->y +2, elm[no], sel.WinBackgroundColor, sel.MsgFontSize, NULL);
+			{
+				char *disp = resolve_choice_utf8(elm[no]);
+				ags_drawStringUtf8(r->x +2, r->y +2, disp, sel.WinBackgroundColor, sel.MsgFontSize, NULL);
+				free(disp);
+			}
 			ags_updateArea(r->x, r->y, r->w +2, r->h +2);
 			break;
 		default:
@@ -432,7 +472,7 @@ void sel_select() {
 	for (i = 0; i < regnum; i++) {
 		workR[i].x = sel.win->x;
 		workR[i].y = sel.win->y + i * (sel.MsgFontSize +2);
-		workR[i].w = 2 + (sel.WinResizeWidth ? sel.MsgFontSize * maxElementLength : sel.win->width);
+		workR[i].w = 2 + active_sel_width;
 		workR[i].h = 2 + sel.MsgFontSize;
 	}
 	

@@ -48,6 +48,14 @@ typedef struct {
 
 extern void font_init(void);
 extern void font_set_name_and_index(FontType type, const char *name, int index);
+extern void font_set_memory_face(FontType type, const uint8_t *data, size_t size, int index);
+extern void font_set_cjk_fallback(const char *name, int index);
+extern void font_set_cjk_fallback_memory(const uint8_t *data, size_t size, int index);
+extern void font_set_cjk_font_priority(bool enable);
+extern bool font_get_cjk_font_priority(void);
+extern bool font_is_using_cjk_primary(FontType type);
+extern bool font_file_covers_sc(const char *name, int index);
+extern bool font_memory_covers_sc(const uint8_t *data, size_t size, int index);
 extern void font_set_antialias(bool enable);
 extern bool font_get_antialias(void);
 extern struct SDL_Surface *font_render_text(FontSpec spec, const char *str_utf8, SDL_Color color, bool antialias);

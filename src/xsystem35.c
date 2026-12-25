@@ -68,6 +68,7 @@
 #include "filecheck.h"
 #include "volume.h"
 #include "msgskip.h"
+#include "retrom_text_hook.h"
 #include "texthook.h"
 
 static char *gameResourceFile = "xsystem35.gr";
@@ -89,6 +90,8 @@ static int audio_buffer_size = 0;
 /* font name from rcfile */
 static const char *fontname_tt[FONTTYPEMAX] = {DEFAULT_GOTHIC_TTF, DEFAULT_MINCHO_TTF};
 static char fontface[FONTTYPEMAX];
+static const char *cjk_font_path = NULL;
+static const char *texthook_pack_path = NULL;
 
 static const char *savedir;
 static bool font_noantialias;
@@ -230,6 +233,21 @@ static void sys35_init() {
 
 	for (i = 0; i < FONTTYPEMAX; i++)
 		font_set_name_and_index(i, fontname_tt[i], fontface[i]);
+
+	if (texthook_pack_path && *texthook_pack_path) {
+		if (!retrom_text_hook_load_file(texthook_pack_path)) {
+			WARNING("Failed to load RTXTTHK1 translation pack %s", texthook_pack_path);
+		}
+	}
+#ifdef __EMSCRIPTEN__
+	if (!cjk_font_path || !*cjk_font_path) {
+		cjk_font_path = retrom_get_cjk_font_path();
+	}
+#endif
+	if (cjk_font_path && *cjk_font_path) {
+		font_set_cjk_fallback(cjk_font_path, 0);
+	}
+	font_set_cjk_font_priority(retrom_text_hook_font_priority());
 	
 	gfx_setFullscreen(fs_on);
 	nact->ags.noantialias = font_noantialias;
@@ -370,6 +388,14 @@ static void sys35_ParseOption(int *argc, char **argv) {
 		} else if (0 == strcmp(argv[i], "-encoding")) {
 			if (argv[i + 1] != NULL) {
 				requested_encoding = argv[++i];
+			}
+		} else if (0 == strcmp(argv[i], "-texthook_pack")) {
+			if (argv[i + 1] != NULL) {
+				texthook_pack_path = argv[++i];
+			}
+		} else if (0 == strcmp(argv[i], "-cjk_font")) {
+			if (argv[i + 1] != NULL) {
+				cjk_font_path = argv[++i];
 			}
 		}
 	}

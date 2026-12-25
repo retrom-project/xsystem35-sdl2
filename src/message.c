@@ -35,7 +35,9 @@
 #include "input.h"
 #include "msgskip.h"
 #include "ags.h"
+#include "font.h"
 #include "nact.h"
+#include "retrom_text_hook.h"
 #include "texthook.h"
 
 /* ショートカット */
@@ -50,6 +52,9 @@ static int frameDot;
 /* 現在の文字表示位置 */
 static SDL_Point msgcur;
 static bool nextLineIsAfterKaigyou = false;
+static bool line_had_translation = false;
+static bool translated_line_wrapped = false;
+static int last_explicit_loc_y = -1;
 
 /* Private Methods */
 static void drawLineFrame(Bcom_WindowInfo *info);
@@ -101,30 +106,20 @@ void msg_init() {
 	msgcur.x = 0;
 	msgcur.y = 0;
 	nextLineIsAfterKaigyou = false;
+	line_had_translation = false;
+	translated_line_wrapped = false;
+	last_explicit_loc_y = -1;
 }
 
 void msg_setFontSize(int size) {
 	msg.MsgFontSize = size;
 }
 
-void msg_putMessage(const char *m) {
-	if (nextLineIsAfterKaigyou) {
-		sys_hit_any_key();
-		msg_nextPage(true);
-	}
-	
-	texthook_message(m);
-
-	/* 表示文字列を文字列変数にコピーする */
-	if (msg.mg_getString) {
-		copyMsgToStrVar(m);
-	}
-	
-	// fprintf(stdout, "x=%d, y = %d, msg=%s\n", msgcur.x,msgcur.y,msg);
-	if (!msg.mg_dspMsg) return;
-	
+static void draw_message_segment_utf8(const char *utf8_seg) {
+	if (!utf8_seg || !*utf8_seg)
+		return;
 	SDL_Rect drawn;
-	msgcur.x += ags_drawString(msgcur.x, msgcur.y, m, msg.MsgFontColor, msg.MsgFontSize, &drawn);
+	msgcur.x += ags_drawStringUtf8(msgcur.x, msgcur.y, utf8_seg, msg.MsgFontColor, msg.MsgFontSize, &drawn);
 
 	if (nact->messagewait_enable && nact->messagewait_time > 0 &&
 		!nact->messagewait_cancelled && !msgskip_isSkipping()) {
@@ -145,6 +140,124 @@ void msg_putMessage(const char *m) {
 	}
 }
 
+static void draw_wrapped_translated_utf8(const char *utf8) {
+	FontSpec fspec = { nact->ags.font_type, nact->ags.font_weight, msg.MsgFontSize };
+	bool aa = font_get_antialias();
+	bool inside_win = msg.win &&
+		msg.win->width >= msg.MsgFontSize * 4 &&
+		msgcur.x >= msg.win->x && msgcur.x <= msg.win->x + msg.win->width &&
+		msgcur.y >= msg.win->y && msgcur.y < msg.win->y + msg.win->height;
+	if (inside_win && last_explicit_loc_y < 0) {
+		last_explicit_loc_y = msgcur.y;
+	}
+
+	const char *p = utf8;
+	while (*p) {
+		const char *nl = strchr(p, '\n');
+		size_t line_len = nl ? (size_t)(nl - p) : strlen(p);
+		const char *seg = p;
+		const char *seg_end = p + line_len;
+
+		while (seg < seg_end) {
+			if (!inside_win) {
+				char *chunk = strndup(seg, (size_t)(seg_end - seg));
+				draw_message_segment_utf8(chunk);
+				free(chunk);
+				break;
+			}
+			int avail = (msg.win->x + msg.win->width) - msgcur.x;
+			int full_w = 0;
+			font_measure_text(fspec, seg, (int)(seg_end - seg), aa, &full_w, NULL);
+			if (full_w <= avail || avail <= 0) {
+				char *chunk = strndup(seg, (size_t)(seg_end - seg));
+				draw_message_segment_utf8(chunk);
+				free(chunk);
+				break;
+			}
+			const char *fit = seg;
+			const char *next = seg;
+			while (next < seg_end) {
+				const char *adv = advance_char(next, UTF8);
+				if (adv > seg_end) adv = seg_end;
+				int w = 0;
+				font_measure_text(fspec, seg, (int)(adv - seg), aa, &w, NULL);
+				if (w > avail) {
+					if (fit == seg) {
+						if (msgcur.x > msg.win->x)
+							break;
+						fit = adv;
+					}
+					break;
+				}
+				fit = adv;
+				next = adv;
+			}
+			if (fit > seg) {
+				char *chunk = strndup(seg, (size_t)(fit - seg));
+				draw_message_segment_utf8(chunk);
+				free(chunk);
+				seg = fit;
+			}
+			if (seg < seg_end) {
+				int next_y = msgcur.y + msg.MsgFontSize + msg.LineIncrement;
+				if (next_y + msg.MsgFontSize <= msg.win->y + msg.win->height) {
+					msgcur.x = msg.win->x;
+					msgcur.y = next_y;
+					translated_line_wrapped = true;
+				} else {
+					char *rest = strndup(seg, (size_t)(seg_end - seg));
+					draw_message_segment_utf8(rest);
+					free(rest);
+					break;
+				}
+			}
+		}
+
+		if (nl) {
+			msgcur.x = msg.win->x;
+			msgcur.y += (msg.MsgFontSize + msg.LineIncrement);
+			translated_line_wrapped = true;
+			p = nl + 1;
+		} else {
+			break;
+		}
+	}
+}
+
+void msg_putMessage(const char *m) {
+	if (nextLineIsAfterKaigyou) {
+		sys_hit_any_key();
+		msg_nextPage(true);
+	}
+	
+	texthook_message(m);
+
+	/* 表示文字列を文字列変数にコピーする */
+	if (msg.mg_getString) {
+		copyMsgToStrVar(m);
+	}
+	
+	// fprintf(stdout, "x=%d, y = %d, msg=%s\n", msgcur.x,msgcur.y,msg);
+	if (!msg.mg_dspMsg) return;
+	
+	char *utf8 = toUTF8(m);
+	char *translated = retrom_text_hook_translate_utf8(utf8);
+	if (translated) {
+		line_had_translation = true;
+		draw_wrapped_translated_utf8(translated);
+		free(translated);
+		free(utf8);
+		return;
+	}
+	if (line_had_translation) {
+		draw_wrapped_translated_utf8(utf8);
+		free(utf8);
+		return;
+	}
+	draw_message_segment_utf8(utf8);
+	free(utf8);
+}
+
 void msg_nextLine() {
 	texthook_newline();
 
@@ -156,6 +269,7 @@ void msg_nextLine() {
 	
 	msgcur.x  = msg.win->x;
 	msgcur.y += (msg.MsgFontSize + msg.LineIncrement);
+	line_had_translation = false;
 	
 	if ((msgcur.y + msg.MsgFontSize) > (msg.win->y + msg.win->height)) {
 		nextLineIsAfterKaigyou = true;
@@ -193,6 +307,9 @@ void msg_nextPage(bool innerclear) {
 	
 	msgcur.x = msg.win->x;
 	msgcur.y = msg.win->y +  msg.LineIncrement;
+	line_had_translation = false;
+	translated_line_wrapped = false;
+	last_explicit_loc_y = msgcur.y;
 	
 	if (nextLineIsAfterKaigyou) {
 		if (msg.mg_getString) msgget_at_a();
@@ -257,8 +374,25 @@ void msg_openWindow(int W, int C1, int C2, int N, int M) {
 
 void msg_setMessageLocation(int x, int y) {
 	texthook_newline();
+	bool in_win = msg.win &&
+		x >= msg.win->x && x < msg.win->x + msg.win->width &&
+		y >= msg.win->y && y < msg.win->y + msg.win->height;
+	int target_y = y;
+	if (in_win && translated_line_wrapped && last_explicit_loc_y >= 0 &&
+	    y > last_explicit_loc_y && y <= msgcur.y) {
+		// Script advanced down to the next row, but the previous translated line
+		// wrapped into this Y position; bump down below the wrapped row if space permits.
+		int bumped = msgcur.y + msg.MsgFontSize + msg.LineIncrement;
+		if (bumped + msg.MsgFontSize <= msg.win->y + msg.win->height) {
+			target_y = bumped;
+		}
+	} else if (!in_win || y <= last_explicit_loc_y) {
+		translated_line_wrapped = false;
+	}
+	last_explicit_loc_y = in_win ? y : -1;
 	msgcur.x = x;
-	msgcur.y = y;
+	msgcur.y = target_y;
+	line_had_translation = false;
 	nextLineIsAfterKaigyou = false;
 }
 
@@ -282,16 +416,10 @@ void msg_getMessageLocation(SDL_Point *loc) {
 }
 
 void msg_hitAnyKey() {
-	const char *prompt[CHARACTER_ENCODING_MAX + 1] = {
-		[SHIFT_JIS] = "\x81\xa5",
-		[UTF8] = "▼",
-		[GBK] = "\xa8\x8b",
-	};
-	
 	SDL_Rect r;
 	int x = msg.win->x + msg.win->width - msg.MsgFontSize;
 	int y = msg.win->y + msg.win->height - msg.MsgFontSize;
-	ags_drawString(x, y, prompt[nact->encoding], msg.HitAnyKeyMsgColor, msg.MsgFontSize, &r);
+	ags_drawStringUtf8(x, y, "▼", msg.HitAnyKeyMsgColor, msg.MsgFontSize, &r);
 	ags_updateArea(r.x, r.y, r.w, r.h);
 }
 

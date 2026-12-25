@@ -42,6 +42,7 @@
 #include "utfsjis.h"
 #include "input.h"
 #include "font.h"
+#include "retrom_text_hook.h"
 #include "cursor.h"
 #include "image.h"
 #include "debugger.h"
@@ -404,10 +405,10 @@ void ags_delRegion(void *region) {
 	gfx_delRegion(region);
 }
 
-int ags_drawString(int x, int y, const char *src, int col, int size, SDL_Rect *rect_out) {
+int ags_drawStringUtf8(int x, int y, const char *utf8, int col, int size, SDL_Rect *rect_out) {
 	FontSpec font = { nact->ags.font_type, nact->ags.font_weight, size };
 
-	if (!ags_check_param_xy(&x, &y)) {
+	if (!utf8 || !ags_check_param_xy(&x, &y)) {
 		if (rect_out) {
 			rect_out->x = x;
 			rect_out->y = y;
@@ -418,7 +419,6 @@ int ags_drawString(int x, int y, const char *src, int col, int size, SDL_Rect *r
 	}
 	
 	SDL_Rect adj;
-	char *utf8 = toUTF8(src);
 	switch(nact->ags.text_decoration_type) {
 	case TEXT_DECORATION_NONE:
 	default:
@@ -471,14 +471,28 @@ int ags_drawString(int x, int y, const char *src, int col, int size, SDL_Rect *r
 		rect_out->w = r.w + adj.w;
 		rect_out->h = r.h + adj.h;
 	}
-	free(utf8);
 	return r.w;
+}
+
+int ags_drawString(int x, int y, const char *src, int col, int size, SDL_Rect *rect_out) {
+	char *utf8 = toUTF8(src);
+	char *translated = retrom_text_hook_translate_utf8(utf8);
+	int w = ags_drawStringUtf8(x, y, translated ? translated : utf8, col, size, rect_out);
+	free(translated);
+	free(utf8);
+	return w;
+}
+
+SDL_Surface *ags_drawStringToSurfaceUtf8(const char *utf8, int r, int g, int b, FontSpec font) {
+	SDL_Color color = {r, g, b, 255};
+	return font_render_text(font, utf8 ? utf8 : "", color, true);
 }
 
 SDL_Surface *ags_drawStringToSurface(const char *str, int r, int g, int b, FontSpec font) {
 	char *utf8 = toUTF8(str);
-	SDL_Color color = {r, g, b, 255};
-	SDL_Surface *sf = font_render_text(font, utf8, color, true);
+	char *translated = retrom_text_hook_translate_utf8(utf8);
+	SDL_Surface *sf = ags_drawStringToSurfaceUtf8(translated ? translated : utf8, r, g, b, font);
+	free(translated);
 	free(utf8);
 	return sf;
 }
