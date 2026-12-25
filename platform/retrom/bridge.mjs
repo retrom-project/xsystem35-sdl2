@@ -4,6 +4,7 @@
 import {openAudio} from "./audio.mjs";
 import {createDialogController} from "./dialogs.mjs";
 import {SaveStore} from "./save-store.mjs";
+import {normalizeTextHook} from "./text-hook.mjs";
 
 export const abi = "xsystem35-host-v1";
 
@@ -35,6 +36,7 @@ export async function create(options) {
     fontURL,
     soundfontURL,
     textEncoding = "auto",
+    textHook = null,
     onExit,
     onFailure,
   } = options;
@@ -45,6 +47,7 @@ export async function create(options) {
   if (!wasmURL || !emscriptenJsURL || !fontURL) {
     throw new Error("XSYSTEM35_CORE_ASSETS_MISSING");
   }
+  const textHookBytes = normalizeTextHook(textHook);
 
   const doc = canvas.ownerDocument || document;
   canvas.id = "canvas";
@@ -292,6 +295,13 @@ export async function create(options) {
           mod.HEAPU8.set(soundfontBytes, sfPtr);
           mod._retrom_set_soundfont_bytes(sfPtr, soundfontBytes.byteLength);
           mod._free(sfPtr);
+        }
+
+        if (textHookBytes && textHookBytes.byteLength > 0 && typeof mod._retrom_set_text_hook_bytes === "function") {
+          const hookPtr = mod._malloc(textHookBytes.byteLength);
+          mod.HEAPU8.set(textHookBytes, hookPtr);
+          mod._retrom_set_text_hook_bytes(hookPtr, textHookBytes.byteLength);
+          mod._free(hookPtr);
         }
 
         for (const entry of store.entries()) {

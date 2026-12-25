@@ -78,3 +78,14 @@ int dt_drawtext_col(SDL_Surface *sf, int x, int y, char *buf, int r, int g, int 
 	SDL_DestroySurface(glyph);
 	return rect.w;
 }
+
+int dt_drawtext_col_utf8(SDL_Surface *sf, int x, int y, const char *utf8, int r, int g, int b) {
+	SDL_Surface *glyph = ags_drawStringToSurfaceUtf8(utf8, r, g, b, dt_spec);
+	if (glyph == NULL) return 0;
+
+	SDL_Rect rect = {x, y, glyph->w, glyph->h};
+	SDL_SetSurfaceBlendMode(glyph, SDL_BLENDMODE_NONE);
+	sdl_BlitSurfaceClipped(glyph, NULL, sf, &rect);
+	SDL_DestroySurface(glyph);
+	return rect.w;
+}

@@ -18,6 +18,7 @@ add_library(src_lib STATIC
   pms.c
   profile.c
   qnt.c
+  retrom_text_hook.cpp
   scenario.c
   sdl_compat.c
   utfsjis.c
@@ -184,7 +185,7 @@ if (EMSCRIPTEN)
     -sEXIT_RUNTIME=0
     -sINCOMING_MODULE_JS_API=ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,mainScriptUrlOrBlob,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,wasmBinary,websocket
     -sEXPORTED_RUNTIME_METHODS=FS,ENV,HEAPU8,HEAP32,UTF8ToString,stringToNewUTF8,stringToUTF8,PThread
-    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_sys_restart,_retrom_set_paused,_retrom_request_shutdown,_retrom_remove_event_listeners,_retrom_get_frame_count,_retrom_dialog_resolve,_retrom_pcm_load_resolve,_retrom_host_request_screenshot,_retrom_host_get_screenshot_status,_retrom_host_get_screenshot_ptr,_retrom_host_get_screenshot_width,_retrom_host_get_screenshot_height,_retrom_host_free_screenshot,_retrom_content_init_shared,_retrom_content_data_ptr,_retrom_content_add_file,_retrom_save_seed_file,_retrom_set_font_bytes,_retrom_set_soundfont_bytes
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_sys_restart,_retrom_set_paused,_retrom_request_shutdown,_retrom_remove_event_listeners,_retrom_get_frame_count,_retrom_dialog_resolve,_retrom_pcm_load_resolve,_retrom_host_request_screenshot,_retrom_host_get_screenshot_status,_retrom_host_get_screenshot_ptr,_retrom_host_get_screenshot_width,_retrom_host_get_screenshot_height,_retrom_host_free_screenshot,_retrom_content_init_shared,_retrom_content_data_ptr,_retrom_content_add_file,_retrom_save_seed_file,_retrom_set_font_bytes,_retrom_set_cjk_font_bytes,_retrom_set_soundfont_bytes,_retrom_set_text_hook_bytes
     --js-library=${CMAKE_SOURCE_DIR}/platform/retrom/retrom_library.js
     )
 
@@ -208,6 +209,7 @@ else()  # non-emscripten, non-android
     gameresource_test.c
     hankaku_test.c
     qnt_test.c
+    retrom_text_hook_test.c
     scenario_test.c
     variable_test.c
     )

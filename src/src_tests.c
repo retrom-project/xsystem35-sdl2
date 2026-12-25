@@ -26,6 +26,7 @@ void cache_test(void);
 void gameresource_test(void);
 void hankaku_test(void);
 void qnt_test(void);
+void retrom_text_hook_test(void);
 void scenario_test(void);
 void variable_test(void);
 
@@ -57,6 +58,7 @@ int main() {
 	variable_test();
 	hankaku_test();
 	qnt_test();
+	retrom_text_hook_test();
 	scenario_test();
 	return 0;
 }

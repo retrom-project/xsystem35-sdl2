@@ -180,6 +180,7 @@ extern void ags_putRegion(void *region, int x, int y);
 extern void ags_delRegion(void *region);
 
 extern int ags_drawString(int x, int y, const char *src, int col, int size, SDL_Rect *rect_out);
+extern int ags_drawStringUtf8(int x, int y, const char *utf8, int col, int size, SDL_Rect *rect_out);
 extern void ags_drawCg(cgdata *cg, int x, int y, int brightness, int sprite_color, bool alpha_blend);
 
 extern void ags_copyArea_shadow(int sx, int sy, int w, int h, int dx, int dy);
@@ -210,6 +211,7 @@ extern void ags_whiteOut(int rate, bool flg);
 extern void ags_setTextDecorationType(TextDecorationType type);
 extern void ags_setTextDecorationColor(int color);
 extern SDL_Surface *ags_drawStringToSurface(const char *str, int r, int g, int b, FontSpec font);
+extern SDL_Surface *ags_drawStringToSurfaceUtf8(const char *utf8, int r, int g, int b, FontSpec font);
 
 /* カーソル関係 */
 extern void ags_setCursorType(int type);
