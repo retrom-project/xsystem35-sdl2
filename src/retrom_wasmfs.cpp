@@ -789,6 +789,7 @@ EMSCRIPTEN_KEEPALIVE
 void retrom_set_soundfont_bytes(const uint8_t* data, uint32_t len) {
   if (data && len > 0) {
     g_soundfont_bytes.assign(data, data + len);
+    retrom_midi_on_soundfont_loaded(data, len);
   }
 }
 

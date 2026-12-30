@@ -114,14 +114,18 @@ export function openAudio(doc, canvas) {
     }
   };
 
-  const stopSlot = (slot, clearBuffer = false) => {
-    const s = slots[slot];
-    if (!s) return;
+  const stopSlotPlayback = (s) => {
     s.playing = false;
     s.paused = false;
     s.pausedOffset = 0;
     s.startTime = null;
     detachSlotNodes(s);
+  };
+
+  const stopSlot = (slot, clearBuffer = false) => {
+    const s = slots[slot];
+    if (!s) return;
+    stopSlotPlayback(s);
     if (clearBuffer || slot === 0) {
       s.buffer = null;
       s.rightBuffer = null;
@@ -131,7 +135,7 @@ export function openAudio(doc, canvas) {
   const startSlotAt = (slot, loop, offset) => {
     const s = slots[slot];
     if (closed || !s || !s.buffer) return false;
-    stopSlot(slot, false);
+    stopSlotPlayback(s);
     tryResume();
     const gainNode = context.createGain();
     gainNode.gain.value = effectiveGain(slot);
