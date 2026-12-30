@@ -61,7 +61,6 @@ static bool g_fade_active = false;
 static bool g_fade_stop = false;
 static bool g_aw_started = false;
 static bool g_midi_initialized = false;
-static bool g_soundfont_requested = false;
 
 static void reset_channels(tsf *synth) {
 	if (!synth) return;
@@ -281,7 +280,6 @@ static bool midi_initialize(int subdev) {
 	tsf *old_synth = NULL;
 	emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
 	g_midi_initialized = true;
-	g_soundfont_requested = false;
 	if (synth) {
 		old_synth = g_synth;
 		g_synth = synth;
@@ -321,7 +319,6 @@ static void midi_exit(void) {
 	tsf *old_synth = NULL;
 	emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
 	g_midi_initialized = false;
-	g_soundfont_requested = false;
 	old_synth = g_synth;
 	g_synth = NULL;
 	emscripten_lock_release(&midi_lock);
@@ -356,8 +353,7 @@ static bool midi_start(int no, int loop, const uint8_t *data, int datalen) {
 	g_fade_gain = 1.0f;
 	if (g_synth) {
 		reset_channels(g_synth);
-	} else if (!g_soundfont_requested) {
-		g_soundfont_requested = true;
+	} else {
 		need_soundfont = true;
 	}
 	g_playing = true;

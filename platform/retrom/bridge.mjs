@@ -8,6 +8,38 @@ import {normalizeTextHook} from "./text-hook.mjs";
 
 export const abi = "xsystem35-host-v1";
 
+/** Deduplicates in-flight lazy soundfont fetches while allowing retry after transient failures. */
+export function createSoundfontRequester({loadSoundfont, installBytes, isStopped, initialLoaded = false}) {
+  let loading = false;
+  let loaded = Boolean(initialLoaded);
+  return () => {
+    if (isStopped() || loaded || loading || typeof loadSoundfont !== "function") return;
+    loading = true;
+    Promise.resolve()
+      .then(() => loadSoundfont())
+      .then((result) => {
+        loading = false;
+        if (isStopped() || !result) return;
+        const bytes = result instanceof Uint8Array
+          ? result
+          : ArrayBuffer.isView(result)
+            ? new Uint8Array(result.buffer, result.byteOffset, result.byteLength)
+            : result instanceof ArrayBuffer
+              ? new Uint8Array(result)
+              : null;
+        if (!bytes || bytes.byteLength === 0) return;
+        if (installBytes(bytes)) {
+          loaded = true;
+        }
+      })
+      .catch(() => {
+        loading = false;
+        // Optional MIDI soundfont download failure must not terminate the game;
+        // a subsequent midi_start can retry once the network recovers.
+      });
+  };
+}
+
 function rgbaToPngBlob(doc, rgba, width, height) {
   const off = doc.createElement("canvas");
   off.width = width;
@@ -81,7 +113,6 @@ export async function create(options) {
   let stopped = false;
   let exitReported = false;
   let closing = null;
-  let soundfontRequested = false;
   let readyResolve = null;
   let readyReject = null;
   const readyPromise = new Promise((resolve, reject) => {
@@ -182,38 +213,29 @@ export async function create(options) {
     await audio.close();
   })());
 
+  const requestSoundfont = createSoundfontRequester({
+    loadSoundfont,
+    isStopped: () => stopped,
+    initialLoaded: Boolean(soundfontBytes),
+    installBytes: (bytes) => {
+      if (!mod) return false;
+      const sfPtr = mod._malloc(bytes.byteLength);
+      if (!sfPtr) return false;
+      try {
+        mod.HEAPU8.set(bytes, sfPtr);
+        mod._retrom_set_soundfont_bytes(sfPtr, bytes.byteLength);
+        return true;
+      } finally {
+        mod._free(sfPtr);
+      }
+    },
+  });
+
   const shell = {
     get_audio_dest_node: () => audio.getDestNode(),
     pcm: audio.pcm,
     cdPlayer: audio.cdPlayer,
-    request_soundfont: () => {
-      if (stopped || soundfontRequested || typeof loadSoundfont !== "function") return;
-      soundfontRequested = true;
-      Promise.resolve()
-        .then(() => loadSoundfont())
-        .then((loaded) => {
-          if (stopped || !mod || !loaded) return;
-          const bytes = loaded instanceof Uint8Array
-            ? loaded
-            : ArrayBuffer.isView(loaded)
-              ? new Uint8Array(loaded.buffer, loaded.byteOffset, loaded.byteLength)
-              : loaded instanceof ArrayBuffer
-                ? new Uint8Array(loaded)
-                : null;
-          if (!bytes || bytes.byteLength === 0) return;
-          const sfPtr = mod._malloc(bytes.byteLength);
-          if (!sfPtr) return;
-          try {
-            mod.HEAPU8.set(bytes, sfPtr);
-            mod._retrom_set_soundfont_bytes(sfPtr, bytes.byteLength);
-          } finally {
-            mod._free(sfPtr);
-          }
-        })
-        .catch(() => {
-          // Optional MIDI soundfont download failure must not terminate the game.
-        });
-    },
+    request_soundfont: requestSoundfont,
     on_content_read: handleContentRead,
     on_save_write: (path, bytes) => {
       if (stopped) return;
