@@ -35,6 +35,7 @@ export async function create(options) {
     emscriptenJsURL,
     fontURL,
     soundfontURL,
+    loadSoundfont,
     textEncoding = "auto",
     textHook = null,
     onExit,
@@ -65,7 +66,7 @@ export async function create(options) {
 
   const [fontResp, sfResp] = await Promise.all([
     fetch(fontURL),
-    soundfontURL ? fetch(soundfontURL) : Promise.resolve(null),
+    !loadSoundfont && soundfontURL ? fetch(soundfontURL) : Promise.resolve(null),
   ]);
   if (!fontResp.ok) {
     await audio.close();
@@ -80,6 +81,7 @@ export async function create(options) {
   let stopped = false;
   let exitReported = false;
   let closing = null;
+  let soundfontRequested = false;
   let readyResolve = null;
   let readyReject = null;
   const readyPromise = new Promise((resolve, reject) => {
@@ -184,6 +186,34 @@ export async function create(options) {
     get_audio_dest_node: () => audio.getDestNode(),
     pcm: audio.pcm,
     cdPlayer: audio.cdPlayer,
+    request_soundfont: () => {
+      if (stopped || soundfontRequested || typeof loadSoundfont !== "function") return;
+      soundfontRequested = true;
+      Promise.resolve()
+        .then(() => loadSoundfont())
+        .then((loaded) => {
+          if (stopped || !mod || !loaded) return;
+          const bytes = loaded instanceof Uint8Array
+            ? loaded
+            : ArrayBuffer.isView(loaded)
+              ? new Uint8Array(loaded.buffer, loaded.byteOffset, loaded.byteLength)
+              : loaded instanceof ArrayBuffer
+                ? new Uint8Array(loaded)
+                : null;
+          if (!bytes || bytes.byteLength === 0) return;
+          const sfPtr = mod._malloc(bytes.byteLength);
+          if (!sfPtr) return;
+          try {
+            mod.HEAPU8.set(bytes, sfPtr);
+            mod._retrom_set_soundfont_bytes(sfPtr, bytes.byteLength);
+          } finally {
+            mod._free(sfPtr);
+          }
+        })
+        .catch(() => {
+          // Optional MIDI soundfont download failure must not terminate the game.
+        });
+    },
     on_content_read: handleContentRead,
     on_save_write: (path, bytes) => {
       if (stopped) return;

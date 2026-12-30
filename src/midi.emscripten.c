@@ -60,11 +60,55 @@ static double g_fade_duration_ms = 0.0;
 static bool g_fade_active = false;
 static bool g_fade_stop = false;
 static bool g_aw_started = false;
+static bool g_midi_initialized = false;
+static bool g_soundfont_requested = false;
 
 static void reset_channels(tsf *synth) {
 	if (!synth) return;
 	tsf_reset(synth);
 	tsf_channel_set_bank_preset(synth, 9, 128, 0);
+}
+
+static tsf *build_synth_from_memory(const uint8_t *sf_data, size_t sf_len, int sample_rate) {
+	if (!sf_data || sf_len == 0)
+		return NULL;
+	tsf *synth = tsf_load_memory(sf_data, (int)sf_len);
+	if (!synth)
+		return NULL;
+	tsf_set_output(synth, TSF_STEREO_INTERLEAVED, sample_rate, 0.0f);
+	tsf_set_max_voices(synth, 128);
+	reset_channels(synth);
+	return synth;
+}
+
+void retrom_midi_on_soundfont_loaded(const uint8_t *data, size_t len) {
+	if (!data || len == 0)
+		return;
+	emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
+	bool ready = g_midi_initialized;
+	int sample_rate = g_sample_rate;
+	emscripten_lock_release(&midi_lock);
+	if (!ready)
+		return;
+	tsf *synth = build_synth_from_memory(data, len, sample_rate);
+	if (!synth)
+		return;
+	tsf *old_synth = NULL;
+	emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
+	if (g_midi_initialized) {
+		old_synth = g_synth;
+		g_synth = synth;
+		if (g_playing && g_song) {
+			g_cursor = g_song;
+			g_msec = 0.0;
+		}
+		synth = NULL;
+	}
+	emscripten_lock_release(&midi_lock);
+	if (old_synth)
+		tsf_close(old_synth);
+	if (synth)
+		tsf_close(synth);
 }
 
 static EM_BOOL midi_audio_callback(
@@ -233,18 +277,18 @@ static bool midi_initialize(int subdev) {
 
 	size_t sf_len = 0;
 	const uint8_t *sf_data = retrom_get_soundfont_bytes(&sf_len);
-	if (sf_data && sf_len > 0) {
-		tsf *synth = tsf_load_memory(sf_data, (int)sf_len);
-		if (synth) {
-			tsf_set_output(synth, TSF_STEREO_INTERLEAVED, g_sample_rate, 0.0f);
-			tsf_set_max_voices(synth, 128);
-			reset_channels(synth);
-			emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
-			if (g_synth) tsf_close(g_synth);
-			g_synth = synth;
-			emscripten_lock_release(&midi_lock);
-		}
+	tsf *synth = build_synth_from_memory(sf_data, sf_len, g_sample_rate);
+	tsf *old_synth = NULL;
+	emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
+	g_midi_initialized = true;
+	g_soundfont_requested = false;
+	if (synth) {
+		old_synth = g_synth;
+		g_synth = synth;
 	}
+	emscripten_lock_release(&midi_lock);
+	if (old_synth)
+		tsf_close(old_synth);
 
 	if (!g_aw_started) {
 		g_aw_started = true;
@@ -276,6 +320,8 @@ static void midi_exit(void) {
 	midi_stop();
 	tsf *old_synth = NULL;
 	emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
+	g_midi_initialized = false;
+	g_soundfont_requested = false;
 	old_synth = g_synth;
 	g_synth = NULL;
 	emscripten_lock_release(&midi_lock);
@@ -296,6 +342,7 @@ static bool midi_start(int no, int loop, const uint8_t *data, int datalen) {
 	if (!parsed)
 		return false;
 
+	bool need_soundfont = false;
 	tml_message *old_song = NULL;
 	emscripten_lock_busyspin_waitinf_acquire(&midi_lock);
 	old_song = g_song;
@@ -307,10 +354,22 @@ static bool midi_start(int no, int loop, const uint8_t *data, int datalen) {
 	g_fade_active = false;
 	g_fade_stop = false;
 	g_fade_gain = 1.0f;
-	if (g_synth)
+	if (g_synth) {
 		reset_channels(g_synth);
+	} else if (!g_soundfont_requested) {
+		g_soundfont_requested = true;
+		need_soundfont = true;
+	}
 	g_playing = true;
 	emscripten_lock_release(&midi_lock);
+
+	if (need_soundfont) {
+		MAIN_THREAD_ASYNC_EM_ASM({
+			if (Module.shell && Module.shell.request_soundfont) {
+				Module.shell.request_soundfont();
+			}
+		});
+	}
 
 	if (old_song)
 		tml_free(old_song);

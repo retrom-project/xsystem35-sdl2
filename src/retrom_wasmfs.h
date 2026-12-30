@@ -41,6 +41,7 @@ void retrom_wasmfs_init(void);
 void retrom_save_flush_all(void);
 void retrom_content_abort(void);
 const uint8_t *retrom_get_soundfont_bytes(size_t *out_len);
+void retrom_midi_on_soundfont_loaded(const uint8_t *data, size_t len);
 const char *retrom_get_cjk_font_path(void);
 
 #endif /* __EMSCRIPTEN__ */
