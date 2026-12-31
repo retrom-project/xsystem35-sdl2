@@ -27,6 +27,7 @@
 #include <emscripten/html5.h>
 #include <emscripten/threading.h>
 
+#include "retrom_frame_clock.h"
 #include "retrom_host.h"
 #include "retrom_wasmfs.h"
 
@@ -34,6 +35,7 @@ static _Atomic int32_t g_host_paused = 0;
 static _Atomic int32_t g_host_shutdown = 0;
 static _Atomic uint32_t g_frame_count = 0;
 static _Atomic int32_t g_ready_sent = 0;
+static RetromFrameClock g_frame_clock = {0};
 
 static _Atomic int32_t g_dialog_state = 0; /* 0=idle, 1=pending, 2=resolved, -1=aborted */
 static _Atomic int32_t g_dialog_result = 0;
@@ -116,10 +118,15 @@ bool retrom_check_pause_or_shutdown(void)
 	if (atomic_load_explicit(&g_host_shutdown, memory_order_acquire))
 		return true;
 
+	bool was_paused = false;
 	while (atomic_load_explicit(&g_host_paused, memory_order_acquire) &&
 	       !atomic_load_explicit(&g_host_shutdown, memory_order_acquire)) {
+		was_paused = true;
 		retrom_fulfill_screenshot_if_requested();
 		emscripten_futex_wait((volatile void *)&g_host_paused, 1, 25.0);
+	}
+	if (was_paused) {
+		retrom_frame_clock_on_resume(&g_frame_clock, emscripten_get_now());
 	}
 
 	return atomic_load_explicit(&g_host_shutdown, memory_order_acquire) != 0;
@@ -129,6 +136,7 @@ void retrom_sleep_ms(int ms)
 {
 	if (ms <= 0) {
 		retrom_check_pause_or_shutdown();
+		retrom_fulfill_screenshot_if_requested();
 		return;
 	}
 	int remaining = ms;
@@ -136,7 +144,18 @@ void retrom_sleep_ms(int ms)
 		if (retrom_check_pause_or_shutdown())
 			return;
 		int slice = remaining > 16 ? 16 : remaining;
+		double t0 = emscripten_get_now();
 		SDL_Delay((Uint32)slice);
+		double t1 = emscripten_get_now();
+		if (!retrom_is_paused()) {
+			uint32_t ticks = retrom_frame_clock_on_sleep(&g_frame_clock, t0, t1);
+			if (ticks > 0) {
+				atomic_fetch_add_explicit(&g_frame_count, ticks, memory_order_relaxed);
+			}
+		} else {
+			retrom_frame_clock_on_resume(&g_frame_clock, t1);
+		}
+		retrom_fulfill_screenshot_if_requested();
 		remaining -= slice;
 	}
 }
@@ -197,14 +216,17 @@ void retrom_notify_ready(void)
 void retrom_on_frame_presented(void)
 {
 	retrom_notify_ready();
+	if (!retrom_is_paused()) {
+		uint32_t delta = retrom_frame_clock_on_present(&g_frame_clock, emscripten_get_now());
+		if (delta > 0) {
+			atomic_fetch_add_explicit(&g_frame_count, delta, memory_order_relaxed);
+		}
+	}
 	retrom_fulfill_screenshot_if_requested();
 }
 
 void retrom_on_tick(void)
 {
-	if (!retrom_is_paused()) {
-		atomic_fetch_add_explicit(&g_frame_count, 1, memory_order_relaxed);
-	}
 	retrom_fulfill_screenshot_if_requested();
 }
 
