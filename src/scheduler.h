@@ -23,13 +23,16 @@
 
 enum scheduler_event {
 	SCHEDULER_EVENT_SLEEP,
+	SCHEDULER_EVENT_DISPLAY_UPDATE,
 	SCHEDULER_EVENT_INPUT_CHECK_MISS,
 	SCHEDULER_EVENT_INPUT_CHECK_HIT,
 	SCHEDULER_EVENT_TIMER_CHECK,
+	SCHEDULER_EVENT_TIMER_CHECK_HIT,
 	SCHEDULER_EVENT_AUDIO_CHECK,
 	SCHEDULER_EVENT_VA_STATUS_CHECK,
 };
 void scheduler_on_event(enum scheduler_event event);
+void scheduler_on_timer_check(int next_tick_ms, bool changed);
 
 extern bool scheduler_yield_requested;
 static inline void request_yield(void) { scheduler_yield_requested = true; }

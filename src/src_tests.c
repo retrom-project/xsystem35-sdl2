@@ -28,6 +28,7 @@ void hankaku_test(void);
 void qnt_test(void);
 void retrom_text_hook_test(void);
 void scenario_test(void);
+void scheduler_test(void);
 void variable_test(void);
 
 void sys_error(char *format, ...) {
@@ -60,5 +61,6 @@ int main() {
 	qnt_test();
 	retrom_text_hook_test();
 	scenario_test();
+	scheduler_test();
 	return 0;
 }

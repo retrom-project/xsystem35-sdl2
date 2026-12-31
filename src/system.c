@@ -103,27 +103,33 @@ uint32_t sys_get_ticks(void) {
 	return SDL_GetTicks();
 }
 
-void sys_sleep(int msec) {
+static void sleep_until_deadline(int msec) {
+	uint32_t deadline = sys_get_ticks() + (msec > 0 ? (uint32_t)msec : 0);
 	gfx_updateScreen();
 	dbg_onsleep();
+	int32_t remaining = (int32_t)(deadline - sys_get_ticks());
+	if (remaining > 0) {
 #ifdef __EMSCRIPTEN__
-	retrom_sleep_ms(msec);
+		retrom_sleep_ms(remaining);
 #else
-	SDL_Delay(msec);
+		SDL_Delay((Uint32)remaining);
+#endif
+	}
+#ifdef __EMSCRIPTEN__
+	else {
+		retrom_check_pause_or_shutdown();
+		retrom_fulfill_screenshot_if_requested();
+	}
 #endif
 	scheduler_on_event(SCHEDULER_EVENT_SLEEP);
 }
 
+void sys_sleep(int msec) {
+	sleep_until_deadline(msec);
+}
+
 void sys_wait_vsync(void) {
-	gfx_updateScreen();
-	dbg_onsleep();
-#ifdef __EMSCRIPTEN__
-	retrom_on_tick();
-	retrom_sleep_ms(16);
-#else
-	SDL_Delay(16);
-#endif
-	scheduler_on_event(SCHEDULER_EVENT_SLEEP);
+	sleep_until_deadline(16);
 }
 
 void sys_show_message_box(enum messagebox_type type, const char* title_utf8, const char* message_utf8) {

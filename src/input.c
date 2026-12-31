@@ -100,6 +100,13 @@ int sys_keywait(int msec, unsigned flags) {
 	}
 
 	int key=0, n;
+	if (msec <= 0) {
+		sys_sleep(0);
+		nact->callback();
+		key = sys_getInputInfo();
+		cancel_yield();
+		return key;
+	}
 	int end = msec == INT_MAX ? INT_MAX : sys_get_ticks() + msec;
 	while (!nact->is_quit &&
 		   !((flags & KEYWAIT_SKIPPABLE) && msgskip_isSkipping()) &&

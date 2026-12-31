@@ -20,6 +20,7 @@ add_library(src_lib STATIC
   qnt.c
   retrom_text_hook.cpp
   scenario.c
+  scheduler.c
   sdl_compat.c
   utfsjis.c
   variable.c
@@ -97,7 +98,6 @@ target_sources(xsystem35 PRIVATE
   network.c
   s39ain.c
   savedata.c
-  scheduler.c
   selection.c
   system.c
   texthook.c
@@ -211,6 +211,7 @@ else()  # non-emscripten, non-android
     qnt_test.c
     retrom_text_hook_test.c
     scenario_test.c
+    scheduler_test.c
     variable_test.c
     )
   target_compile_options(src_tests PRIVATE -Wno-pointer-sign -Wall)

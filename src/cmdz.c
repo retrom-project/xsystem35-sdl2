@@ -42,16 +42,34 @@
 static struct {
 	uint32_t base;
 	int divisor;
+	uint32_t last_val;
+	uint32_t last_mul;
+	uint32_t last_div;
+	bool has_last_val;
 } counters[257];  // [0] for ZT 1-5, [1..256] for ZT 10-11
 
 static void reset_counter(int num, int divisor, int offset) {
 	counters[num].base = sys_get_ticks() - offset;
 	counters[num].divisor = divisor;
+	counters[num].has_last_val = false;
 }
 
-static uint32_t get_counter(int num) {
-	scheduler_on_event(SCHEDULER_EVENT_TIMER_CHECK);
-	return sys_get_ticks() - counters[num].base;
+static uint32_t get_counter_scaled(int num, uint32_t mul, uint32_t div) {
+	uint32_t elapsed = sys_get_ticks() - counters[num].base;
+	uint64_t val = ((uint64_t)elapsed * mul) / div;
+	uint64_t next_elapsed = ((val + 1) * div + mul - 1) / mul;
+	int next_tick_ms = next_elapsed > elapsed ? (int)(next_elapsed - elapsed) : 1;
+	uint32_t val32 = (uint32_t)val;
+	bool changed = !counters[num].has_last_val ||
+	               counters[num].last_mul != mul ||
+	               counters[num].last_div != div ||
+	               counters[num].last_val != val32;
+	counters[num].last_val = val32;
+	counters[num].last_mul = mul;
+	counters[num].last_div = div;
+	counters[num].has_last_val = true;
+	scheduler_on_timer_check(next_tick_ms, changed);
+	return val32;
 }
 
 static void write_display_info(vmvar_t *var, enum ags_display display) {
@@ -255,7 +273,7 @@ void commandZT1() {
 void commandZT2() {
 	/* タイマーを var に取得する 1/10 sec */
 	vmvar_t *var = getCaliVariable();
-	int val = get_counter(0) / 100;
+	uint32_t val = get_counter_scaled(0, 1, 100);
 	
 	*var = val & 0xffff;
 	
@@ -265,7 +283,7 @@ void commandZT2() {
 void commandZT3() {
 	/* タイマーを var に取得する 1/30 sec */
 	vmvar_t *var = getCaliVariable();
-	int val = get_counter(0) * 3 / 100;
+	uint32_t val = get_counter_scaled(0, 3, 100);
 	
 	*var = val & 0xffff;
 	
@@ -275,7 +293,7 @@ void commandZT3() {
 void commandZT4() {
 	/* タイマーを var に取得する 1/60 sec */
 	vmvar_t *var = getCaliVariable();
-	int val = get_counter(0) * 3 / 50;
+	uint32_t val = get_counter_scaled(0, 3, 50);
 	
 	*var = val & 0xffff;
 	
@@ -285,7 +303,7 @@ void commandZT4() {
 void commandZT5() {
 	/* タイマーを var に取得する */
 	vmvar_t *var = getCaliVariable();
-	int val = get_counter(0) / 10;
+	uint32_t val = get_counter_scaled(0, 1, 10);
 	
 	*var = val & 0xffff;
 	
@@ -319,7 +337,7 @@ void commandZT11() {
 	if (num > 256)
 		WARNING("invalid timer id %d", num);
 	else
-		*var = (get_counter(num) / divisor) & 0xffff;
+		*var = get_counter_scaled(num, 1, (uint32_t)divisor) & 0xffff;
 
 	TRACE("ZT11 %d,%d:", num, *var);
 }

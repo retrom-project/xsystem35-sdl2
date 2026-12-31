@@ -44,6 +44,7 @@
 #include "nact.h"
 #include "modal.h"
 #include "debugger.h"
+#include "scheduler.h"
 
 static bool gfx_dirty;
 static gfx_RedrawFunc redraw_handler;
@@ -90,6 +91,7 @@ void gfx_setRedrawHandler(gfx_RedrawFunc fn, void *arg) {
 
 void gfx_requestRedraw(void) {
 	gfx_dirty = true;
+	scheduler_on_event(SCHEDULER_EVENT_DISPLAY_UPDATE);
 }
 
 /* off-screen の指定領域を Main Window へ転送 */
@@ -109,6 +111,7 @@ void gfx_updateArea(SDL_Rect *rect, SDL_Point *dst) {
 	SDL_UnlockTexture(gfx_texture);
 
 	gfx_dirty = true;
+	scheduler_on_event(SCHEDULER_EVENT_DISPLAY_UPDATE);
 }
 
 /* 全画面更新 */
