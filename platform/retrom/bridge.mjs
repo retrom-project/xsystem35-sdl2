@@ -3,6 +3,7 @@
 
 import {openAudio} from "./audio.mjs";
 import {createDialogController} from "./dialogs.mjs";
+import {createPthreadIoInputGuard} from "./io-guard.mjs";
 import {SaveStore} from "./save-store.mjs";
 import {normalizeTextHook} from "./text-hook.mjs";
 
@@ -120,6 +121,12 @@ export async function create(options) {
     readyReject = reject;
   });
 
+  const ioGuard = createPthreadIoInputGuard({
+    canvas,
+    doc,
+    isIpcBusy: () => Boolean(!stopped && mod && ipcPtr && Atomics.load(mod.HEAP32, ipcPtr >> 2) === 1),
+  });
+
   const dialogs = createDialogController(doc, (value) => {
     if (mod && typeof mod._retrom_dialog_resolve === "function") {
       mod._retrom_dialog_resolve(value | 0);
@@ -170,16 +177,22 @@ export async function create(options) {
         finishContentRead(2, result.byteLength);
         return;
       }
+      const endRead = ioGuard.beginRead();
       Promise.resolve(result).then(
         (bytes) => {
           if (stopped || !mod) {
             finishContentRead(-2, 0);
+            endRead();
             return;
           }
           mod.HEAPU8.set(bytes, dataPtr);
           finishContentRead(2, bytes.byteLength);
+          endRead();
         },
-        () => finishContentRead(-1, 0),
+        () => {
+          finishContentRead(-1, 0);
+          endRead();
+        },
       );
     } catch {
       finishContentRead(-1, 0);
@@ -188,6 +201,7 @@ export async function create(options) {
 
   const close = () => (closing ??= (async () => {
     stopped = true;
+    ioGuard.dispose();
     canvas.removeEventListener("mousedown", focusCanvas, {capture: true});
     canvas.removeEventListener("contextmenu", suppressContextMenu);
     dialogs.dispose();
